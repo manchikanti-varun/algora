@@ -55,12 +55,16 @@ studentRouter.get('/chapters/:chapterId', async (req, res) => {
   const chapterId = parse(objectId, req.params.chapterId);
   const { batchCourseId } = parse(z.object({ batchCourseId: objectId }), req.query);
   const ctx = (await studentContexts(req.user!._id)).find((c) => String(c.bc._id) === batchCourseId);
-  const chapter = ctx && (await Chapter.findOne({ _id: chapterId, courseId: ctx.bc.courseId, status: 'ACTIVE' }).lean());
-  const visible = chapter && (await BatchChapterAccess.findOne({ batchCourseId, chapterId, isVisible: true }, 'studentAiEnabled').lean());
+  if (!ctx) throw notFound('Chapter not found');
+  const [chapter, visibleAccess] = await Promise.all([
+    Chapter.findOne({ _id: chapterId, courseId: ctx.bc.courseId, status: 'ACTIVE' }).lean(),
+    BatchChapterAccess.find({ batchCourseId, isVisible: true }, 'chapterId studentAiEnabled').lean(),
+  ]);
+  const visible = visibleAccess.find((access) => String(access.chapterId) === chapterId);
   // Same 404 for "does not exist", "not enrolled" and "hidden": hidden content is indistinguishable from absent.
-  if (!ctx || !chapter || !visible) throw notFound('Chapter not found');
+  if (!chapter || !visible) throw notFound('Chapter not found');
   res.set('Cache-Control', 'no-store');
-  const [problems, evidence, scoring, aiEnabled, history] = await Promise.all([
+  const [problems, evidence, scoring, aiEnabled, history, siblings] = await Promise.all([
     Problem.find({ chapterId, status: 'ACTIVE' }, 'title url slug difficulty order catalogId')
       .sort({ order: 1, _id: 1 }).populate<{ catalogId?: { problemNumber?: number; topics: string[] } | null }>('catalogId', 'problemNumber topics').lean(),
     countableEvidence(req.user!._id),
@@ -70,6 +74,7 @@ studentRouter.get('/chapters/:chapterId', async (req, res) => {
     ]).then(([mentor, controls]) =>
       mentor.enabled && batchAiAvailable(controls, String(ctx.bc.courseId))) : false,
     AiConversation.distinct('problemId', { workload: 'STUDENT_MENTOR', userId: String(req.user!._id), batchCourseId, chapterId, expiresAt: { $gt: new Date() } }),
+    Chapter.find({ _id: { $in: visibleAccess.map((access) => access.chapterId) }, courseId: ctx.bc.courseId, status: 'ACTIVE' }, 'title order').sort({ order: 1 }).lean(),
   ]);
   const historyIds = new Set(history);
   const unlinked = problems.filter((problem) => !problem.catalogId).map((problem) => problem.slug);
@@ -77,8 +82,6 @@ studentRouter.get('/chapters/:chapterId', async (req, res) => {
   const catalogBySlug = new Map(catalogMatches.map((item) => [item.slug, item]));
   const ev = new Map(evidence.map((e) => [e.slug, e]));
   // Navigation only between VISIBLE chapters.
-  const visibleIds = (await BatchChapterAccess.find({ batchCourseId, isVisible: true }, 'chapterId').lean()).map((v) => v.chapterId);
-  const siblings = await Chapter.find({ _id: { $in: visibleIds }, courseId: ctx.bc.courseId, status: 'ACTIVE' }, 'title order').sort({ order: 1 }).lean();
   const idx = siblings.findIndex((c) => String(c._id) === chapterId);
   res.json({
     chapter: { _id: chapter._id, title: chapter.title, description: chapter.description, studentAiEnabled: visible.studentAiEnabled === true, aiEnabled },

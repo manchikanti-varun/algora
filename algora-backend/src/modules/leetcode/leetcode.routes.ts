@@ -26,9 +26,16 @@ leetcodeRouter.use(requireAuth);
 
 /** Everything the student UI needs, from the database. Timestamps are authoritative: the browser only counts down to them. */
 export async function syncView(studentId: Types.ObjectId) {
-  const settings = await loadSettings();
   const now = new Date();
-  const [u, job, last] = await Promise.all([User.findById(studentId, 'sync leetcodeUsername').lean(), activeJob(studentId), LeetcodeSyncJob.findOne({ studentId, status: { $in: ['SUCCEEDED', 'FAILED'] } }, 'status trigger finishedAt result.newlyVerified result.status').sort({ finishedAt: -1 }).lean()]);
+  const [settings, [u, job, last], link] = await Promise.all([
+    loadSettings(),
+    Promise.all([
+      User.findById(studentId, 'sync leetcodeUsername').lean(),
+      activeJob(studentId),
+      LeetcodeSyncJob.findOne({ studentId, status: { $in: ['SUCCEEDED', 'FAILED'] } }, 'status trigger finishedAt result.newlyVerified result.status').sort({ finishedAt: -1 }).lean(),
+    ]),
+    linkView(studentId),
+  ]);
   const s = u?.sync;
   const pol = policy();
   const manual = manualEligibility(s?.lastManualRequestAt, now, pol);
@@ -36,7 +43,6 @@ export async function syncView(studentId: Types.ObjectId) {
   const nextManualAt = backoffUntil && (!manual.nextEligibleAt || backoffUntil > manual.nextEligibleAt) ? backoffUntil : manual.eligible ? null : manual.nextEligibleAt;
   const remaining = nextManualAt ? Math.max(0, Math.ceil((nextManualAt.getTime() - now.getTime()) / 1000)) : 0;
   const stale = s?.status === 'SYNCING' && !job;
-  const link = await linkView(studentId);
   const syncEnabled = env.LEETCODE_SYNC_ENABLED && (await hasEligibleProvider({ ignorePause: true }));
   return {
     serverTime: now,
