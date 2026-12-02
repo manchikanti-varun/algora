@@ -76,11 +76,16 @@ function whatToDo(d: Overview): string {
 }
 export default function Page() {
   const o = useApi<Overview>('/leetcode/integration');
+  const reloadOverview = o.reload;
   const [u, setU] = useUrlState({ tab: 'providers' });
   const toast = useToast(); const confirm = useConfirm();
   const [busy, setBusy] = useState<string | null>(null);
-  // Live view: refresh every 15 s while the page is open.
-  useEffect(() => { const t = setInterval(() => void o.reload(), 15_000); return () => clearInterval(t); }, [o.reload]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Keep the overview live on its tab, but avoid extra database reads during capacity tests.
+  useEffect(() => {
+    if (u.tab === 'capacity') return;
+    const t = setInterval(() => void reloadOverview(), 15_000);
+    return () => clearInterval(t);
+  }, [reloadOverview, u.tab]);
   const save = async (patch: Record<string, unknown>, okMsg: string) => {
     setBusy('save');
     try { const r = await api<{ note?: string }>('/leetcode/integration/settings', { method: 'PUT', body: patch }); toast.success(r.note ?? okMsg); await o.reload(); }
