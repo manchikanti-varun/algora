@@ -1,4 +1,5 @@
 import type { Types } from 'mongoose';
+import { measureRequestPart, type RequestTimings } from '../../lib/request-timings';
 import { BatchCourse, SolveEvidence, User } from '../../models';
 import { countingSources, verifiedLinkIds } from '../leetcode/evidence.repository';
 import { linkView } from '../leetcode/links.service';
@@ -6,11 +7,11 @@ import { studentContexts } from '../student/contexts';
 import { batchBoard, batchCourseBoard, cachedBoard, scopeProblems, scoreStudents, visibleContent } from './progress.service';
 import { getScoring } from './scoring';
 
-export async function buildDashboard(studentId: Types.ObjectId, batchCourseId?: string) {
+export async function buildDashboard(studentId: Types.ObjectId, batchCourseId?: string, timings?: RequestTimings) {
   const [ctxs, user, link] = await Promise.all([
-    studentContexts(studentId),
-    User.findById(studentId, 'sync leetcodeUsername').lean(),
-    linkView(studentId),
+    measureRequestPart(timings, 'dashboard.contexts', () => studentContexts(studentId, timings, 'dashboard.context')),
+    measureRequestPart(timings, 'dashboard.user', async () => User.findById(studentId, 'sync leetcodeUsername').lean()),
+    measureRequestPart(timings, 'dashboard.link', () => linkView(studentId)),
   ]);
   const contexts = ctxs.map((c) => ({ batchCourseId: String(c.bc._id), batchId: String(c.bc.batchId), batchName: c.batchName, courseId: String(c.course._id), courseTitle: c.course.title }));
   const ctx = ctxs.find((c) => String(c.bc._id) === batchCourseId) ?? (batchCourseId ? null : ctxs[0]);
@@ -21,13 +22,13 @@ export async function buildDashboard(studentId: Types.ObjectId, batchCourseId?: 
   if (!ctx) return { contexts, selected: null, sync, summary: null, chapters: [], difficulty: null };
 
   const [content, scoring] = await Promise.all([
-    visibleContent(ctx.bc._id, ctx.bc.courseId),
-    getScoring(),
+    visibleContent(ctx.bc._id, ctx.bc.courseId, timings, 'dashboard.content'),
+    measureRequestPart(timings, 'dashboard.scoringConfig', () => getScoring()),
   ]);
   const scope = scopeProblems([content]);
   const [scores, bcBoard] = await Promise.all([
-    scoreStudents([studentId], scope, scoring),
-    cachedBoard(`bc:${ctx.bc._id}`, () => batchCourseBoard(String(ctx.bc._id))),
+    measureRequestPart(timings, 'dashboard.studentScore', () => scoreStudents([studentId], scope, scoring)),
+    measureRequestPart(timings, 'dashboard.batchBoard', () => cachedBoard(`bc:${ctx.bc._id}`, () => batchCourseBoard(String(ctx.bc._id)))),
   ]);
   const score = scores.get(String(studentId))!;
   const total = { EASY: 0, MEDIUM: 0, HARD: 0 };

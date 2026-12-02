@@ -1,4 +1,5 @@
 import type { Types } from 'mongoose';
+import { measureRequestPart, type RequestTimings } from '../../lib/request-timings';
 import { BatchChapterAccess, BatchCourse, Batch, Chapter, Enrollment, Problem, SolveEvidence, User } from '../../models';
 import { countingSources, verifiedLinkIds } from '../leetcode/evidence.repository';
 import { getScoring, type Scoring } from './scoring';
@@ -8,14 +9,22 @@ export interface ScopeProblem { slug: string; difficulty: Diff; title: string; u
 export interface ChapterInfo { chapterId: string; title: string; order: number; problems: ScopeProblem[] }
 
 /** Chapters and problems currently visible for a batch-course. Missing access record = hidden. Distinct by slug within each chapter. */
-export async function visibleContent(batchCourseId: Types.ObjectId | string, courseId: Types.ObjectId | string): Promise<ChapterInfo[]> {
+export async function visibleContent(
+  batchCourseId: Types.ObjectId | string,
+  courseId: Types.ObjectId | string,
+  timings?: RequestTimings,
+  timingPrefix = 'content',
+): Promise<ChapterInfo[]> {
   const [vis, courseChapters] = await Promise.all([
-    BatchChapterAccess.find({ batchCourseId, isVisible: true }, 'chapterId').lean(),
-    Chapter.find({ courseId, status: 'ACTIVE' }).sort({ order: 1 }).lean(),
+    measureRequestPart(timings, `${timingPrefix}.access`, async () =>
+      BatchChapterAccess.find({ batchCourseId, isVisible: true }, 'chapterId').lean()),
+    measureRequestPart(timings, `${timingPrefix}.chapters`, async () =>
+      Chapter.find({ courseId, status: 'ACTIVE' }).sort({ order: 1 }).lean()),
   ]);
   const visibleIds = new Set(vis.map((v) => String(v.chapterId)));
   const chapters = courseChapters.filter((chapter) => visibleIds.has(String(chapter._id)));
-  const problems = await Problem.find({ chapterId: { $in: chapters.map((c) => c._id) }, status: 'ACTIVE' }).sort({ order: 1 }).lean();
+  const problems = await measureRequestPart(timings, `${timingPrefix}.problems`, async () =>
+    Problem.find({ chapterId: { $in: chapters.map((c) => c._id) }, status: 'ACTIVE' }).sort({ order: 1 }).lean());
   const byChapter = new Map<string, Map<string, ScopeProblem>>();
   for (const p of problems) {
     const chapterId = String(p.chapterId);

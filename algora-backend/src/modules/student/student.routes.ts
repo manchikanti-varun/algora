@@ -2,6 +2,7 @@ import { collegeLabel } from '../colleges/registry';
 import { Router } from 'express';
 import { z } from 'zod';
 import { notFound, parse } from '../../lib/errors';
+import { measureRequestPart, type RequestTimings } from '../../lib/request-timings';
 import { objectId } from '../../lib/validate';
 import { requireAuth, requireRole } from '../../middleware/auth';
 import { BatchChapterAccess, CatalogProblem, Chapter, Problem } from '../../models';
@@ -29,11 +30,13 @@ studentRouter.use('/ai', studentAi);
 
 /** Visible chapter metadata only; problems are returned from the chapter endpoint and only when visible. */
 studentRouter.get('/courses', async (req, res) => {
-  const ctxs = await studentContexts(req.user!._id);
+  const timings: RequestTimings = {};
+  res.locals.requestTimings = timings;
+  const ctxs = await measureRequestPart(timings, 'courses.contexts', () => studentContexts(req.user!._id, timings, 'courses.context'));
   if (!ctxs.length) return void res.json({ items: [] });
   const [contents, evidence] = await Promise.all([
-    Promise.all(ctxs.map(({ bc }) => visibleContent(bc._id, bc.courseId))),
-    countableEvidence(req.user!._id),
+    Promise.all(ctxs.map(({ bc }, index) => visibleContent(bc._id, bc.courseId, timings, `courses.content${index}`))),
+    measureRequestPart(timings, 'courses.evidence', () => countableEvidence(req.user!._id)),
   ]);
   const verified = new Set(evidence.map((item) => item.slug));
   const items = ctxs.map(({ bc, course, batchName }, index) => {
@@ -54,31 +57,40 @@ studentRouter.get('/courses', async (req, res) => {
 studentRouter.get('/chapters/:chapterId', async (req, res) => {
   const chapterId = parse(objectId, req.params.chapterId);
   const { batchCourseId } = parse(z.object({ batchCourseId: objectId }), req.query);
-  const ctx = (await studentContexts(req.user!._id)).find((c) => String(c.bc._id) === batchCourseId);
+  const timings: RequestTimings = {};
+  res.locals.requestTimings = timings;
+  const ctx = (await measureRequestPart(timings, 'chapter.contexts', () =>
+    studentContexts(req.user!._id, timings, 'chapter.context'))).find((c) => String(c.bc._id) === batchCourseId);
   if (!ctx) throw notFound('Chapter not found');
   const [chapter, visibleAccess] = await Promise.all([
-    Chapter.findOne({ _id: chapterId, courseId: ctx.bc.courseId, status: 'ACTIVE' }).lean(),
-    BatchChapterAccess.find({ batchCourseId, isVisible: true }, 'chapterId studentAiEnabled').lean(),
+    measureRequestPart(timings, 'chapter.metadata', async () =>
+      Chapter.findOne({ _id: chapterId, courseId: ctx.bc.courseId, status: 'ACTIVE' }).lean()),
+    measureRequestPart(timings, 'chapter.visibleAccess', async () =>
+      BatchChapterAccess.find({ batchCourseId, isVisible: true }, 'chapterId studentAiEnabled').lean()),
   ]);
   const visible = visibleAccess.find((access) => String(access.chapterId) === chapterId);
   // Same 404 for "does not exist", "not enrolled" and "hidden": hidden content is indistinguishable from absent.
   if (!chapter || !visible) throw notFound('Chapter not found');
   res.set('Cache-Control', 'no-store');
   const [problems, evidence, scoring, aiEnabled, history, siblings] = await Promise.all([
-    Problem.find({ chapterId, status: 'ACTIVE' }, 'title url slug difficulty order catalogId')
-      .sort({ order: 1, _id: 1 }).populate<{ catalogId?: { problemNumber?: number; topics: string[] } | null }>('catalogId', 'problemNumber topics').lean(),
-    countableEvidence(req.user!._id),
-    getScoring(),
-    visible.studentAiEnabled === true ? Promise.all([
+    measureRequestPart(timings, 'chapter.problems', async () =>
+      Problem.find({ chapterId, status: 'ACTIVE' }, 'title url slug difficulty order catalogId')
+        .sort({ order: 1, _id: 1 }).populate<{ catalogId?: { problemNumber?: number; topics: string[] } | null }>('catalogId', 'problemNumber topics').lean()),
+    measureRequestPart(timings, 'chapter.evidence', () => countableEvidence(req.user!._id)),
+    measureRequestPart(timings, 'chapter.scoringConfig', () => getScoring()),
+    measureRequestPart(timings, 'chapter.aiConfig', async () => visible.studentAiEnabled === true ? Promise.all([
       settings('STUDENT_MENTOR'), AiBatch.findById(String(ctx.bc.batchId)).lean(),
     ]).then(([mentor, controls]) =>
-      mentor.enabled && batchAiAvailable(controls, String(ctx.bc.courseId))) : false,
-    AiConversation.distinct('problemId', { workload: 'STUDENT_MENTOR', userId: String(req.user!._id), batchCourseId, chapterId, expiresAt: { $gt: new Date() } }),
-    Chapter.find({ _id: { $in: visibleAccess.map((access) => access.chapterId) }, courseId: ctx.bc.courseId, status: 'ACTIVE' }, 'title order').sort({ order: 1 }).lean(),
+      mentor.enabled && batchAiAvailable(controls, String(ctx.bc.courseId))) : false),
+    measureRequestPart(timings, 'chapter.aiHistory', async () =>
+      AiConversation.distinct('problemId', { workload: 'STUDENT_MENTOR', userId: String(req.user!._id), batchCourseId, chapterId, expiresAt: { $gt: new Date() } })),
+    measureRequestPart(timings, 'chapter.siblings', async () =>
+      Chapter.find({ _id: { $in: visibleAccess.map((access) => access.chapterId) }, courseId: ctx.bc.courseId, status: 'ACTIVE' }, 'title order').sort({ order: 1 }).lean()),
   ]);
   const historyIds = new Set(history);
   const unlinked = problems.filter((problem) => !problem.catalogId).map((problem) => problem.slug);
-  const catalogMatches = unlinked.length ? await CatalogProblem.find({ platform: 'leetcode', slug: { $in: unlinked } }, 'slug problemNumber topics').lean() : [];
+  const catalogMatches = unlinked.length ? await measureRequestPart(timings, 'chapter.catalog', async () =>
+    CatalogProblem.find({ platform: 'leetcode', slug: { $in: unlinked } }, 'slug problemNumber topics').lean()) : [];
   const catalogBySlug = new Map(catalogMatches.map((item) => [item.slug, item]));
   const ev = new Map(evidence.map((e) => [e.slug, e]));
   // Navigation only between VISIBLE chapters.
@@ -103,13 +115,16 @@ const ctxQuery = z.object({ batchCourseId: _oid.optional() });
 studentRouter.get('/dashboard', async (req, res) => {
   const { batchCourseId } = parse(ctxQuery, req.query);
   const uid = req.user!._id;
+  const timings: RequestTimings = {};
+  res.locals.requestTimings = timings;
   // Throttled activity marker used by the sync scheduler. Does not trigger a sync.
   const last = req.user!.sync?.lastActiveAt;
   const [d, previousPractice] = await Promise.all([
-    buildDashboard(uid, batchCourseId),
-    practice(req.user!),
+    buildDashboard(uid, batchCourseId, timings),
+    measureRequestPart(timings, 'dashboard.practice', () => practice(req.user!)),
     !last || Date.now() - last.getTime() > 5 * 60_000
-      ? User.updateOne({ _id: uid }, { $set: { 'sync.lastActiveAt': new Date() } })
+      ? measureRequestPart(timings, 'dashboard.activityMarker', async () =>
+        User.updateOne({ _id: uid }, { $set: { 'sync.lastActiveAt': new Date() } }))
       : Promise.resolve(),
   ]);
   if (batchCourseId && !d.selected) throw notFound('Context not found');
@@ -131,9 +146,13 @@ studentRouter.get('/progress', async (req, res) => {
 
 studentRouter.get('/leaderboard', async (req, res) => {
   const q = parse(_pg.extend({ batchCourseId: _oid, scope: z.literal('batch-course').default('batch-course') }), req.query);
-  const ctx = (await studentContexts(req.user!._id)).find((c) => String(c.bc._id) === q.batchCourseId);
+  const timings: RequestTimings = {};
+  res.locals.requestTimings = timings;
+  const ctx = (await measureRequestPart(timings, 'leaderboard.contexts', () =>
+    studentContexts(req.user!._id, timings, 'leaderboard.context'))).find((c) => String(c.bc._id) === q.batchCourseId);
   if (!ctx) throw notFound('Context not found'); // also covers contexts the student has no access to
-  const board = await cachedBoard(`bc:${q.batchCourseId}`, () => batchCourseBoard(q.batchCourseId));
+  const board = await measureRequestPart(timings, 'leaderboard.board', () =>
+    cachedBoard(`bc:${q.batchCourseId}`, () => batchCourseBoard(q.batchCourseId)));
   if (!board) throw notFound('Context not found');
   const me = board.rows.find((r) => r.studentId === String(req.user!._id)) ?? null;
   const strip = (r: (typeof board.rows)[number]) => ({ ...r, studentId: undefined, isMe: r.studentId === String(req.user!._id) }); // never expose other students' ids

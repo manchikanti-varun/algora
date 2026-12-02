@@ -38,7 +38,12 @@ export const requestLogger: RequestHandler = (req, res, next) => {
     if (req.path === '/health' || req.path === '/ready') return;
     const ms = Number(process.hrtime.bigint() - t0) / 1e6;
     const level: Level = res.statusCode >= 500 ? 'error' : res.statusCode >= 400 && res.statusCode !== 401 && res.statusCode !== 429 ? 'warn' : 'info';
-    write(level, 'request', { reqId: req.id, method: req.method, path: req.baseUrl + req.path, status: res.statusCode, ms: Math.round(ms), user: req.user ? String(req.user._id) : undefined, role: req.user?.role });
+    const requestTimings = ms >= 1_000 ? res.locals.requestTimings : undefined;
+    write(level, 'request', {
+      reqId: req.id, method: req.method, path: req.baseUrl + req.path, status: res.statusCode, ms: Math.round(ms),
+      ...(requestTimings && Object.keys(requestTimings).length ? { timings: requestTimings } : {}),
+      user: req.user ? String(req.user._id) : undefined, role: req.user?.role,
+    });
   });
   next();
 };
