@@ -19,7 +19,7 @@ import { accessSummary, registry, providerEnvEnabled } from './providers/provide
 import { availableTokens } from '../../lib/ratelimit';
 import { burstOf } from './provider-manager';
 import { linkView } from './links.service';
-import { beginProductionLoadTest, publicLoadTestRun, recoverInterruptedLoadTestsIfIdle, requestLoadTestStop, retryLoadTestCleanup } from '../admin/load-test.service';
+import { beginProductionLoadTest, externalLoadTestAvailable, publicLoadTestRun, recoverInterruptedLoadTestsIfIdle, requestLoadTestStop, retryLoadTestCleanup } from '../admin/load-test.service';
 import { systemHealth } from '../admin/system-health.service';
 
 export const leetcodeRouter = Router();
@@ -173,15 +173,26 @@ leetcodeRouter.post('/integration/sync-all', admin, async (req, res) => {
 leetcodeRouter.get('/integration/load-tests', admin, async (_req, res) => {
   await recoverInterruptedLoadTestsIfIdle();
   const runs = await LoadTestRun.find({}, '-synthetic').sort({ createdAt: -1 }).limit(10).lean();
-  res.json({ runs: runs.map(publicLoadTestRun) });
+  res.json({ runs: runs.map(publicLoadTestRun), externalAllowed: externalLoadTestAvailable() });
 });
 
 leetcodeRouter.post('/integration/load-tests', admin, async (req, res) => {
-  const run = await beginProductionLoadTest({ createdBy: String(req.user!._id), port: req.socket.localPort ?? 0 });
+  const options = parse(z.object({
+    targetMode: z.enum(['local', 'external']).default('local'),
+    maxStudents: z.number().int().min(1).max(300).optional(),
+    durationSec: z.number().int().min(1).max(900).optional(),
+  }).strict(), req.body ?? {});
+  const run = await beginProductionLoadTest({
+    createdBy: String(req.user!._id),
+    port: req.socket.localPort ?? 0,
+    targetMode: options.targetMode,
+    maxStudents: options.maxStudents,
+    durationMs: options.durationSec === undefined ? undefined : options.durationSec * 1000,
+  });
   if (!run) throw conflict('Another capacity test is already running', 'LOAD_TEST_ALREADY_RUNNING');
   try {
     await audit(req, 'integration.capacity_test.start', { type: 'CapacityTest', id: run._id }, {
-      maxStudents: run.maxStudents, durationSec: run.durationSec, traffic: 'student-read-only',
+      maxStudents: run.maxStudents, durationSec: run.durationSec, targetMode: run.targetMode, traffic: 'student-read-only',
     });
   } catch (error) {
     await requestLoadTestStop(String(run._id));

@@ -17,6 +17,37 @@ Railway's legacy config-file support is scheduled to end on December 1, 2026. Ke
 
 After a deploy, `GET /ready` must return `{"ready":true,"db":"up","startup":"done"}`.
 
+## Isolated capacity testing
+
+The Super Admin → LeetCode integration → Capacity test page supports an external, load-balanced target only when all
+staging checks pass. Never enable this on production. Before enabling it, verify the Railway staging service uses a
+separate Atlas test database and set:
+
+```dotenv
+LEETCODE_SYNC_ENABLED=false
+LOAD_TEST_DATABASE_ISOLATED=true
+LOAD_TEST_EXTERNAL_API_URL=https://<this-staging-api-service-domain>/api/v1
+```
+
+Railway must provide `RAILWAY_ENVIRONMENT_NAME` containing `staging`, `RAILWAY_PUBLIC_DOMAIN` matching the target
+hostname, and `RAILWAY_REPLICA_ID`. The external mode rejects other environments, unapproved hosts, redirects, enabled
+LeetCode sync, or a missing isolated-database flag. The API runner creates synthetic students and one temporary
+course/chapter/problem set for each run, sends signed student reads through the public URL, and removes only that
+run's records. The test data shape is intentionally small; it does not represent a production course catalog.
+
+Run matched stages at 160, 200, 250, and 300 students. External runs use the same fixed warm-up: 10 synthetic students
+browse for 30 seconds, then the remaining students ramp at up to 5 arrivals/second. For 300, select a 15-minute
+steady-state hold after all 300 are active; the full run lasts up to 16 minutes 30 seconds. Compare one and two
+Singapore replicas on the same commit, staging database, and settings. The existing browsing journey, 5–20 second
+page pauses, 20–40 second session pauses, and 20-requests/second cap are unchanged. Two consecutive 5-second samples
+over 2-second p95 or 5% errors stop the run; requests time out after 8 seconds. These are safety guardrails, not a
+latency SLA.
+
+Each test request carries its run ID. Search Railway logs by `loadTestRunId` and group the matching `request` events
+by `railwayReplicaId`; the run summary also reports counts from `x-railway-replica-id` response headers. A missing
+replica ID is counted as `unknown` and means distribution could not be verified. The run metrics separately report
+whether full concurrency was reached and how long it was held.
+
 ## Environment variables
 
 Core (keep existing secret values):

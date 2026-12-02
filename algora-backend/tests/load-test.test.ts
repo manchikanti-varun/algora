@@ -10,16 +10,25 @@ import { app, login, resetDb, startDb, stopDb, tok } from './helpers';
 beforeAll(startDb);
 afterAll(stopDb);
 const originalIsProd = env.isProd;
+const originalExternalUrl = env.LOAD_TEST_EXTERNAL_API_URL;
+const originalDatabaseIsolated = env.LOAD_TEST_DATABASE_ISOLATED;
+const originalSyncEnabled = env.LEETCODE_SYNC_ENABLED;
+const originalReplicaId = process.env.RAILWAY_REPLICA_ID;
 beforeEach(async () => {
   await resetDb();
   (env as any).isProd = true;
 });
 afterEach(() => {
   (env as any).isProd = originalIsProd;
+  env.LOAD_TEST_EXTERNAL_API_URL = originalExternalUrl;
+  env.LOAD_TEST_DATABASE_ISOLATED = originalDatabaseIsolated;
+  env.LEETCODE_SYNC_ENABLED = originalSyncEnabled;
+  if (originalReplicaId === undefined) delete process.env.RAILWAY_REPLICA_ID;
+  else process.env.RAILWAY_REPLICA_ID = originalReplicaId;
 });
 
-async function waitForTerminalStatus(runId: string) {
-  const deadline = Date.now() + 20_000;
+async function waitForTerminalStatus(runId: string, timeoutMs = 20_000) {
+  const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     const run = await LoadTestRun.findById(runId).lean();
     if (run && ['SUCCEEDED', 'STOPPED', 'FAILED', 'CLEANUP_FAILED'].includes(run.status)) return run;
@@ -89,6 +98,7 @@ describe('production capacity test', () => {
       googleSub: 'ordinary-student', email: 'ordinary@example.com', role: 'STUDENT',
       fullName: 'Ordinary Student', rollNumber: 'R000000001',
     });
+
     const server = app.listen(0);
     await once(server, 'listening');
     try {
@@ -111,6 +121,53 @@ describe('production capacity test', () => {
     } finally {
       await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
     }
+  });
+
+  it('sends external-mode requests through the configured public target and counts the serving replica', async () => {
+    env.LOAD_TEST_DATABASE_ISOLATED = true;
+    env.LEETCODE_SYNC_ENABLED = false;
+    process.env.RAILWAY_REPLICA_ID = 'test-replica';
+    const server = app.listen(0);
+    await once(server, 'listening');
+    try {
+      const port = (server.address() as AddressInfo).port;
+      env.LOAD_TEST_EXTERNAL_API_URL = `http://127.0.0.1:${port}/api/v1`;
+      const adminLogin = await login(tok('external-capacity-admin', env.SUPER_ADMIN_EMAIL, 'Admin'));
+      expect(adminLogin.res.status).toBe(200);
+      const admin = await User.findOne({ role: 'SUPER_ADMIN' }).lean();
+      const run = await beginProductionLoadTest({
+        createdBy: String(admin!._id), port, maxStudents: 3, durationMs: 2_000, targetMode: 'external',
+      });
+      expect(run).not.toBeNull();
+      const finished = await waitForTerminalStatus(String(run!._id), 60_000);
+      expect(finished.status).toBe('SUCCEEDED');
+      expect(finished.targetMode).toBe('external');
+      expect(finished.warmupSec).toBe(30);
+      expect(finished.rampUpSec).toBe(0);
+      expect(finished.metrics.requestCount).toBeGreaterThan(0);
+      expect(finished.metrics.replicaRequestCounts['test-replica']).toBe(finished.metrics.requestCount);
+      expect(finished.metrics.fullConcurrencyReached).toBe(true);
+      expect(finished.metrics.fullConcurrencyHoldSec).toBeGreaterThanOrEqual(1);
+      expect(finished.cleanupCompleted).toBe(true);
+      expect(await User.countDocuments({ googleSub: /^capacity-test:/ })).toBe(0);
+    } finally {
+      await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+    }
+  }, 60_000);
+
+  it('blocks external tests unless sync is disabled and the database is explicitly isolated', async () => {
+    env.LOAD_TEST_EXTERNAL_API_URL = 'https://staging.example.test/api/v1';
+    env.LOAD_TEST_DATABASE_ISOLATED = false;
+    env.LEETCODE_SYNC_ENABLED = false;
+    await expect(beginProductionLoadTest({
+      createdBy: 'unused', port: 1234, maxStudents: 1, durationMs: 1_000, targetMode: 'external',
+    })).rejects.toMatchObject({ code: 'LOAD_TEST_DATABASE_NOT_ISOLATED' });
+    env.LOAD_TEST_DATABASE_ISOLATED = true;
+    env.LEETCODE_SYNC_ENABLED = true;
+    await expect(beginProductionLoadTest({
+      createdBy: 'unused', port: 1234, maxStudents: 1, durationMs: 1_000, targetMode: 'external',
+    })).rejects.toMatchObject({ code: 'LOAD_TEST_SYNC_ENABLED' });
+    expect(await LoadTestRun.countDocuments()).toBe(0);
   });
 
   it('honors an administrator stop and cleans up created records', async () => {

@@ -12,6 +12,7 @@
     "start:worker": "node dist/worker.js",
     "test:browser": "node tests/browser/run.mjs && node tests/browser/sync.mjs",
     "test:load": "node tests/load/run.mjs",
+    "perf:explain-student-content": "node --env-file=.env --import tsx scripts/perf/explain-student-content.ts",
     "backup": "bash scripts/ops/backup.sh",
     "catalog:validate": "tsx scripts/validate-leetcode-catalog.ts",
     "catalog:import:dry-run": "tsx scripts/import-leetcode-catalog.ts --dry-run",

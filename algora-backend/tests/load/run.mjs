@@ -8,6 +8,19 @@ import mongoose from 'mongoose';
 
 const N = Number(process.env.LOAD_STUDENTS ?? 200);
 const DURATION = Number(process.env.LOAD_SECONDS ?? 90);
+const SYNC_MODE = process.env.LOAD_SYNC_MODE ?? 'mock-failover';
+const PROFILE = process.env.LOAD_PROFILE ?? 'failover';
+const MAX_RPS = Number(process.env.LOAD_MAX_RPS ?? 20);
+const THINK_TIME_MS = Number(process.env.LOAD_THINK_TIME_MS ?? 5000);
+const THINK_TIME_STEP_MS = Number(process.env.LOAD_THINK_TIME_STEP_MS ?? 5000);
+const SESSION_PAUSE_MS = Number(process.env.LOAD_SESSION_PAUSE_MS ?? 20_000);
+const SESSION_PAUSE_STEP_MS = Number(process.env.LOAD_SESSION_PAUSE_STEP_MS ?? 5000);
+if (!Number.isInteger(N) || N < 1 || N > 300 || !Number.isInteger(DURATION) || DURATION < 1 || DURATION > 900) {
+  throw new Error('LOAD_STUDENTS must be 1–300 and LOAD_SECONDS must be 1–900');
+}
+if (!Number.isInteger(MAX_RPS) || MAX_RPS < 1 || MAX_RPS > 20) throw new Error('LOAD_MAX_RPS must be 1–20');
+if (!['off', 'mock', 'mock-failover'].includes(SYNC_MODE)) throw new Error('LOAD_SYNC_MODE must be off, mock, or mock-failover');
+if (!['failover', 'student-pages'].includes(PROFILE)) throw new Error('LOAD_PROFILE must be failover or student-pages');
 const BASE = 'http://127.0.0.1:5200/api/v1'; const CTRL = 'http://127.0.0.1:5201';
 const ORIGIN = 'http://localhost:3000';
 const ctrl = (path, body) => fetch(CTRL + path, { method: 'POST', body: JSON.stringify(body ?? {}) }).then((r) => r.json());
@@ -27,10 +40,27 @@ const rss = () => { try { return Number(execSync(`ps -o rss= -p ${pid}`).toStrin
 
 const lat = {}; const codes = {}; const outcomes = {}; const phases = { before: [], outage: [], after: [] }; const phaseOutcomes = { before: {}, outage: {}, after: {} };
 const rec = (k, ms, st) => { (lat[k] ??= []).push(ms); codes[`${k} ${st}`] = (codes[`${k} ${st}`] ?? 0) + 1; };
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+let nextRequestAt = Date.now();
+const pace = async () => {
+  const slot = Math.max(Date.now(), nextRequestAt);
+  nextRequestAt = slot + 1000 / MAX_RPS;
+  await sleep(slot - Date.now());
+};
 async function call(s, k, method, path, body) {
+  await pace();
   const h = { origin: ORIGIN, cookie: s.cookie }; if (body) h['content-type'] = 'application/json'; if (method !== 'GET') h['x-csrf-token'] = s.csrf;
-  const t = performance.now(); const r = await fetch(BASE + path, { method, headers: h, body: body ? JSON.stringify(body) : undefined });
-  const j = await r.json().catch(() => null); rec(k, performance.now() - t, r.status); return { status: r.status, j };
+  const t = performance.now(); const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 8_000);
+  try {
+    const r = await fetch(BASE + path, { method, headers: h, body: body ? JSON.stringify(body) : undefined, signal: controller.signal });
+    const j = await r.json().catch(() => null); rec(k, performance.now() - t, r.status); return { status: r.status, j };
+  } catch {
+    rec(k, performance.now() - t, controller.signal.aborted ? 'TIMEOUT' : 'NETWORK_ERROR');
+    return { status: 0, j: null };
+  } finally {
+    clearTimeout(timeout);
+  }
 }
 const login = async (sub, email) => {
   const t = performance.now();
@@ -47,34 +77,68 @@ const t0 = Date.now(); const until = t0 + DURATION * 1000;
 const tOut = t0 + DURATION * 300, tBack = t0 + DURATION * 600;
 let outageAt = 0, restoredAt = 0;
 const memT = setInterval(() => mem.push(rss()), 2000);
-const timeline = (async () => {
+const timeline = SYNC_MODE !== 'mock-failover' ? Promise.resolve() : (async () => {
   await new Promise((r) => setTimeout(r, tOut - Date.now())); await ctrl('/outage', { provider: 'direct', on: true }); outageAt = Date.now();
   await new Promise((r) => setTimeout(r, tBack - Date.now())); await ctrl('/outage', { provider: 'direct', on: false }); restoredAt = Date.now();
 })();
 const sampler = (async () => {
   while (Date.now() < until) {
-    const r = await call(admin, 'GET /leetcode/integration (admin)', 'GET', '/leetcode/integration');
-    if (r.j) queue.push({ t: Math.round((Date.now() - t0) / 1000), due: r.j.queue.due, syncing: r.j.queue.syncing, direct: r.j.providers.find((p) => p.id === 'direct')?.status, tokens: r.j.upstream.tokensAvailable });
+    if (PROFILE === 'student-pages') {
+      const jobs = db.collection('leetcode_sync_jobs');
+      const [due, syncing] = await Promise.all([
+        jobs.countDocuments({ status: 'QUEUED' }),
+        jobs.countDocuments({ status: 'RUNNING' }),
+      ]);
+      queue.push({ t: Math.round((Date.now() - t0) / 1000), due, syncing });
+    } else if (SYNC_MODE !== 'off') {
+      const r = await call(admin, 'GET /leetcode/integration (admin)', 'GET', '/leetcode/integration');
+      if (r.j) queue.push({ t: Math.round((Date.now() - t0) / 1000), due: r.j.queue.due, syncing: r.j.queue.syncing, direct: r.j.providers.find((p) => p.id === 'direct')?.status, tokens: r.j.upstream.tokensAvailable });
+    }
     await new Promise((r2) => setTimeout(r2, 10_000));
   }
 })();
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-await Promise.all(students.map(async (s) => {
-  await sleep(Math.random() * 3000);
+const rampMs = PROFILE === 'student-pages'
+  ? Math.min(60_000, DURATION * 500, Math.ceil(N / 5 * 1000))
+  : 0;
+await Promise.all(students.map(async (s, i) => {
+  await sleep(students.length > 1 ? i * rampMs / (students.length - 1) : 0);
   let bc = null, ch = null;
   while (Date.now() < until) {
     const d = await call(s, 'GET /student/dashboard', 'GET', '/student/dashboard');
     bc ??= d.j?.selected?.batchCourseId; ch ??= d.j?.chapters?.[0]?.chapterId;
-    if (bc && ch) await call(s, 'GET /student/chapters/:id', 'GET', `/student/chapters/${ch}?batchCourseId=${bc}`);
-    if (bc && Math.random() < 0.5) await call(s, 'GET /student/leaderboard', 'GET', `/student/leaderboard?batchCourseId=${bc}`);
-    const ts = performance.now();
-    const r = await call(s, 'POST /leetcode/request-sync', 'POST', '/leetcode/request-sync', {});
-    const o = r.status === 429 ? 'COOLDOWN(429)' : r.j?.outcome?.status ?? `HTTP ${r.status}`;
-    outcomes[o] = (outcomes[o] ?? 0) + 1;
-    const ph = !outageAt ? 'before' : !restoredAt ? 'outage' : 'after';
-    phaseOutcomes[ph][o] = (phaseOutcomes[ph][o] ?? 0) + 1;
-    if (r.status === 200 && r.j?.outcome?.status === 'SYNC_SUCCESS') phases[ph].push(performance.now() - ts);
-    await sleep(1000 + Math.random() * 2000);
+    if (PROFILE === 'student-pages') {
+      await sleep(THINK_TIME_MS + (i % 4) * THINK_TIME_STEP_MS);
+      await call(s, 'GET /student/courses', 'GET', '/student/courses');
+      await sleep(THINK_TIME_MS + ((i + 1) % 4) * THINK_TIME_STEP_MS);
+      if (bc && ch) await call(s, 'GET /student/chapters/:id', 'GET', `/student/chapters/${ch}?batchCourseId=${bc}`);
+      if (i % 4 === 0 && bc) {
+        await sleep(THINK_TIME_MS + ((i + 2) % 4) * THINK_TIME_STEP_MS);
+        await call(s, 'GET /student/leaderboard', 'GET', `/student/leaderboard?batchCourseId=${bc}`);
+      }
+      if (SYNC_MODE !== 'off') {
+        const ts = performance.now();
+        const r = await call(s, 'POST /leetcode/request-sync', 'POST', '/leetcode/request-sync', {});
+        const o = r.status === 429 ? 'COOLDOWN(429)' : r.j?.outcome?.status ?? `HTTP ${r.status}`;
+        outcomes[o] = (outcomes[o] ?? 0) + 1;
+        const ph = !outageAt ? 'before' : !restoredAt ? 'outage' : 'after';
+        phaseOutcomes[ph][o] = (phaseOutcomes[ph][o] ?? 0) + 1;
+        if (r.status === 200 && r.j?.outcome?.status === 'SYNC_SUCCESS') phases[ph].push(performance.now() - ts);
+      }
+      await sleep(SESSION_PAUSE_MS + (i % 5) * SESSION_PAUSE_STEP_MS);
+    } else {
+      if (bc && ch) await call(s, 'GET /student/chapters/:id', 'GET', `/student/chapters/${ch}?batchCourseId=${bc}`);
+      if (bc && Math.random() < 0.5) await call(s, 'GET /student/leaderboard', 'GET', `/student/leaderboard?batchCourseId=${bc}`);
+      if (SYNC_MODE !== 'off') {
+        const ts = performance.now();
+        const r = await call(s, 'POST /leetcode/request-sync', 'POST', '/leetcode/request-sync', {});
+        const o = r.status === 429 ? 'COOLDOWN(429)' : r.j?.outcome?.status ?? `HTTP ${r.status}`;
+        outcomes[o] = (outcomes[o] ?? 0) + 1;
+        const ph = !outageAt ? 'before' : !restoredAt ? 'outage' : 'after';
+        phaseOutcomes[ph][o] = (phaseOutcomes[ph][o] ?? 0) + 1;
+        if (r.status === 200 && r.j?.outcome?.status === 'SYNC_SUCCESS') phases[ph].push(performance.now() - ts);
+      }
+      await sleep(1000 + Math.random() * 2000);
+    }
   }
 }));
 await timeline; await sampler; clearInterval(memT);
@@ -95,22 +159,34 @@ let mismatch = 0;
 for (const e of evidence) { const u = userByUid.get(String(e._id)); if (expected[u.leetcodeUsername] !== e.n) mismatch++; }
 const dup = await db.collection('solve_evidence').aggregate([{ $group: { _id: { s: '$studentId', slug: '$slug', l: '$linkId' }, n: { $sum: 1 } } }, { $match: { n: { $gt: 1 } } }]).toArray();
 const synced = [...userByUid.values()].filter((u) => u.sync?.lastSuccessAt).length;
+const pct = (a, p) => { const s = [...a].sort((x, y) => x - y); return s[Math.min(s.length - 1, Math.floor((p / 100) * s.length))]; };
+const syncJobs = await db.collection('leetcode_sync_jobs').find({}, { projection: { status: 1, enqueuedAt: 1, startedAt: 1, finishedAt: 1 } }).toArray();
+const completedJobs = syncJobs.filter((job) => job.status === 'SUCCEEDED' && job.finishedAt);
+const durationStats = (values) => {
+  const sorted = values.sort((a, b) => a - b);
+  return sorted.length ? { count: sorted.length, p50Ms: pct(sorted, 50), p95Ms: pct(sorted, 95), maxMs: Math.max(...sorted) } : { count: 0, p50Ms: null, p95Ms: null, maxMs: null };
+};
+const syncJobStats = {
+  completed: completedJobs.length,
+  queueWait: durationStats(completedJobs.filter((job) => job.startedAt && job.enqueuedAt).map((job) => job.startedAt.getTime() - job.enqueuedAt.getTime())),
+  endToEnd: durationStats(completedJobs.filter((job) => job.finishedAt && job.enqueuedAt).map((job) => job.finishedAt.getTime() - job.enqueuedAt.getTime())),
+};
 const multiProv = await db.collection('solve_evidence').countDocuments({ 'providers.1': { $exists: true } });
 const byProv = Object.fromEntries((await db.collection('solve_evidence').aggregate([{ $unwind: '$providers' }, { $group: { _id: '$providers', n: { $sum: 1 } } }]).toArray()).map((x) => [x._id, x.n]));
-const pct = (a, p) => { const s = [...a].sort((x, y) => x - y); return s[Math.min(s.length - 1, Math.floor((p / 100) * s.length))]; };
 
-console.log(`\n=== ${N} students, ${DURATION} s, real adapters on fake LeetCode (${process.env.LOAD_PROVIDER_LATENCY_MS ?? 250} ms), Direct outage ${Math.round((outageAt - t0) / 1000)}-${Math.round((restoredAt - t0) / 1000)} s ===`);
+console.log(`\n=== ${N} students, ${DURATION} s, profile=${PROFILE}, sync=${SYNC_MODE}, cap=${MAX_RPS} req/s, mock provider latency=${process.env.LOAD_PROVIDER_LATENCY_MS ?? 250} ms ===`);
 console.log('endpoint'.padEnd(34), 'n'.padStart(6), 'p50'.padStart(7), 'p95'.padStart(7), 'p99'.padStart(7), 'max'.padStart(7));
 for (const [k, a] of Object.entries(lat)) console.log(k.padEnd(34), String(a.length).padStart(6), ...[50, 95, 99].map((p) => `${pct(a, p).toFixed(0)}ms`.padStart(7)), `${Math.max(...a).toFixed(0)}ms`.padStart(7));
 const total = Object.entries(lat).filter(([k]) => k !== 'POST /auth/google').reduce((a, [, x]) => a + x.length, 0);
 console.log(`throughput: ${(total / DURATION).toFixed(1)} req/s; non-2xx except intended 429: ${Object.entries(codes).filter(([k]) => !/ 2\d\d$| 429$/.test(k)).map(([k, v]) => `${k}=${v}`).join(', ') || 'none'}`);
 console.log('sync outcomes:', JSON.stringify(outcomes));
 for (const ph of ['before', 'outage', 'after']) console.log(`  ${ph.padEnd(7)} successful sync latency p50 ${phases[ph].length ? pct(phases[ph], 50).toFixed(0) : '-'} ms, p95 ${phases[ph].length ? pct(phases[ph], 95).toFixed(0) : '-'} ms (n=${phases[ph].length}); outcomes ${JSON.stringify(phaseOutcomes[ph])}`);
-console.log('provider requests (transport level):', JSON.stringify(ctl.counts), `= ${Object.values(ctl.counts).reduce((a, b) => a + b, 0)} total, ${(Object.values(ctl.counts).reduce((a, b) => a + b, 0) / DURATION * 60).toFixed(0)}/min`);
+console.log('provider requests (transport level):', JSON.stringify(ctl.counts), `= ${Object.values(ctl.counts).reduce((a, b) => a + b, 0)} total, ${(Object.values(ctl.counts).reduce((a, b) => a + b, 0) / DURATION * 60).toFixed(0)}/min, max ${ctl.maxRequestsPerMinute}/min`);
 console.log('provider health:', ps.filter((p) => p.kind === 'PROVIDER').map((p) => `${p._id.slice(9)} ok=${p.successes ?? 0} fail=${p.failures ?? 0} ewma=${Math.round(p.latencyEwmaMs ?? 0)}ms`).join(' | '));
 console.log(`failover: outage→first FAILOVER ${fo ? fo.at.getTime() - outageAt : 'n/a'} ms; outage→circuit OPEN ${opened ? opened.at.getTime() - outageAt : 'n/a'} ms; restore→circuit CLOSED (Direct preferred again) ${closed ? closed.at.getTime() - restoredAt : 'n/a'} ms`);
 console.log(`events: ${JSON.stringify(ev.reduce((a, e) => ((a[e.type] = (a[e.type] ?? 0) + 1), a), {}))}`);
-console.log('queue samples (t s: due / syncing / direct status / shared tokens):', queue.map((q) => `${q.t}:${q.due}/${q.syncing}/${q.direct}/${q.tokens}`).join('  '));
+console.log('queue samples (t s: due / syncing / direct status / shared tokens):', queue.map((q) => `${q.t}:${q.due}/${q.syncing}/${q.direct ?? '-'}/${q.tokens ?? '-'}`).join('  '));
+console.log('sync jobs (completed, queue-wait, end-to-end):', JSON.stringify(syncJobStats));
 console.log(`evidence: students synced ${synced}/${N}; rows ${evidence.reduce((a, e) => a + e.n, 0)}; students with wrong row count ${mismatch}; duplicate keys ${dup.length}; rows confirmed by >1 provider ${multiProv}; rows by provider ${JSON.stringify(byProv)}`);
 const d = Object.fromEntries(Object.keys(ops1).map((k) => [k, ops1[k] - ops0[k]]));
 console.log('mongo ops:', JSON.stringify(d), `≈ ${((d.query + d.insert + d.update + d.delete + d.getmore + d.command) / DURATION).toFixed(0)} ops/s`);

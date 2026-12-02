@@ -38,13 +38,15 @@ interface Job { _id: string; trigger: string; status: string; attempts: number; 
 interface Gap { _id: string; fullName: string; rollNumber: string; sync?: { lastGapAt?: string; lastSuccessAt?: string } }
 interface Ev { _id: string; type: string; provider?: string; toProvider?: string; kind?: string; message?: string; at: string; studentId?: { fullName: string; rollNumber: string } | null }
 interface CapacityRun {
-  id: string; status: string; maxStudents: number; durationSec: number; createdAt: string; startedAt: string | null; finishedAt: string | null;
+  id: string; status: string; targetMode: 'local' | 'external'; maxStudents: number; durationSec: number; warmupSec: number; rampUpSec: number;
+  createdAt: string; startedAt: string | null; finishedAt: string | null;
   stopReason: string | null; failure: string | null; cleanupCompleted: boolean;
   metrics: {
-    requestCount: number; failureCount: number; errorRatePct: number; p50Ms: number | null; p95Ms: number | null; p99Ms: number | null;
-    throughputRps: number; peakActiveStudents: number; peakInFlightRequests: number; peakRssMb: number; eventLoopP95Ms: number | null;
+    requestCount: number; failureCount: number; timeoutCount: number; errorRatePct: number; p50Ms: number | null; p95Ms: number | null; p99Ms: number | null;
+    throughputRps: number; peakActiveStudents: number; fullConcurrencyReached: boolean; fullConcurrencyHoldSec: number;
+    peakInFlightRequests: number; peakRssMb: number; eventLoopP95Ms: number | null; replicaRequestCounts: Record<string, number>;
     cpuMs: number; syntheticStudentsCreated: number; syntheticStudentsDeleted: number;
-    endpointStats: Record<string, { requests: number; failures: number; p50Ms: number | null; p95Ms: number | null; p99Ms: number | null; maxMs: number | null }>;
+    endpointStats: Record<string, { requests: number; failures: number; timeouts: number; p50Ms: number | null; p95Ms: number | null; p99Ms: number | null; maxMs: number | null }>;
   };
   samples: Array<{ atSec: number; activeStudents: number; requests: number; failures: number; intervalRps: number; p95Ms: number | null; rssMb: number }>;
 }
@@ -230,9 +232,12 @@ function SystemHealthTab() {
   );
 }
 function CapacityTests() {
-  const data = useApi<{ runs: CapacityRun[] }>('/leetcode/integration/load-tests');
+  const data = useApi<{ runs: CapacityRun[]; externalAllowed: boolean }>('/leetcode/integration/load-tests');
   const toast = useToast(); const confirm = useConfirm();
   const [busy, setBusy] = useState<string | null>(null);
+  const [targetMode, setTargetMode] = useState<'local' | 'external'>('local');
+  const [maxStudents, setMaxStudents] = useState(160);
+  const [durationSec, setDurationSec] = useState(120);
   const active = data.data?.runs.find((run) => ['PREPARING', 'RUNNING', 'STOPPING'].includes(run.status));
   const isActive = !!active;
   const reload = data.reload;
@@ -243,16 +248,20 @@ function CapacityTests() {
   }, [isActive, reload]);
 
   const start = async () => {
+    const external = targetMode === 'external';
     if (!await confirm({
-      title: 'Run a production capacity test?',
-      body: 'This gradually activates up to 300 temporary students at about 5 new students per second, reaching the cap within 60 seconds. Each student browses the dashboard, courses and a chapter sequentially with 5–20 seconds of reading time between pages; 1 in 4 also checks the leaderboard. Students pause 20–40 seconds between browsing cycles. Requests are capped at 20 per second and target this API instance. The test is read-only and does not call LeetCode. Temporary students may briefly affect student totals. It stops after two consecutive samples above 5% errors or 2-second p95 latency, then removes only its own test records.',
-      confirmLabel: 'Start production test',
+      title: external ? 'Run a staging load-balanced capacity test?' : 'Run an instance capacity test?',
+      body: `This gradually activates up to ${maxStudents} temporary students at about 5 new students per second. Each student browses the dashboard, courses and a chapter sequentially with 5–20 seconds of reading time between pages; 1 in 4 also checks the leaderboard. Students pause 20–40 seconds between browsing cycles. Requests are capped at 20 per second. ${external ? `Traffic goes through the staging public API URL after a fixed 30-second warm-up; the ${durationSec}-second hold starts after the ramp.` : 'Traffic targets this API instance; the duration includes ramp-up.'} LeetCode sync must remain disabled and synthetic test records are scoped to this run and cleaned up afterward. It stops after two consecutive samples above 5% errors or 2-second p95 latency.`,
+      confirmLabel: external ? 'Start staging test' : 'Start instance test',
       danger: true,
     })) return;
     setBusy('start');
     try {
-      await api('/leetcode/integration/load-tests', { method: 'POST', body: {} });
-      toast.success('Production capacity test started.');
+      await api('/leetcode/integration/load-tests', {
+        method: 'POST',
+        body: { targetMode, maxStudents, durationSec },
+      });
+      toast.success('Capacity test started.');
       await data.reload();
     } catch (e) { toast.error(errorMessage(e)); }
     finally { setBusy(null); }
@@ -279,11 +288,21 @@ function CapacityTests() {
   if (!data.data) return <TableSkeleton />;
   return (
     <div className="space-y-4">
-      <Notice tone="warn" title="Production load test">
-        Fixed, bounded test only: up to 300 synthetic students, 2 minutes, gradual arrivals and realistic sequential browsing with reading pauses, capped at 20 requests/second. It targets this backend instance and its database; synthetic users are removed automatically. No real student records or LeetCode requests are used.
+      <Notice tone="warn" title="Capacity test">
+        Read-only student browsing only, capped at 20 requests/second. The 2-second p95 and 5% error-rate checks are safety cutoffs, not an agreed latency SLA. External mode is available only when this isolated Railway staging deployment has an explicitly isolated database, its public domain is configured, and LeetCode sync is disabled.
       </Notice>
       <Card title="Start a test" description="A single run is allowed at a time. Results are retained here after test students are removed.">
-        <Button variant="danger" loading={busy === 'start'} disabled={!!active} onClick={() => void start()}>Start production capacity test</Button>
+        <div className="mb-4 grid gap-3 sm:grid-cols-3">
+          <InlineSelect label="Traffic target" value={targetMode} onChange={(v) => setTargetMode(v as 'local' | 'external')}
+            options={[{ value: 'local', label: 'This API instance' }, ...(data.data.externalAllowed ? [{ value: 'external', label: 'Staging public API (load balanced)' }] : [])]} />
+          <InlineSelect label="Synthetic students" value={String(maxStudents)} onChange={(v) => setMaxStudents(Number(v))}
+            options={[160, 200, 250, 300].map((n) => ({ value: String(n), label: String(n) }))} />
+          <InlineSelect label={targetMode === 'external' ? 'Steady-state hold' : 'Total duration'} value={String(durationSec)} onChange={(v) => setDurationSec(Number(v))}
+            options={[{ value: '120', label: '2 minutes' }, ...(targetMode === 'external' ? [{ value: '900', label: '15 minutes' }] : [])]} />
+        </div>
+        <Button variant="danger" loading={busy === 'start'} disabled={!!active || (targetMode === 'external' && !data.data.externalAllowed)} onClick={() => void start()}>
+          Start {targetMode === 'external' ? 'staging' : 'instance'} capacity test
+        </Button>
       </Card>
       {active && <Card title="Live test" description={`Run ${active.id}`}>
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -293,7 +312,7 @@ function CapacityTests() {
         <CapacityMetrics run={active} />
       </Card>}
       {data.data.runs.filter((run) => run.id !== active?.id).map((run) => (
-        <Card key={run.id} title={`Capacity test · ${run.status}`} description={`${fmtDateTime(run.createdAt)} · cap ${run.maxStudents} students · ${run.durationSec}s`}>
+        <Card key={run.id} title={`Capacity test · ${run.status}`} description={`${fmtDateTime(run.createdAt)} · ${run.targetMode} target · cap ${run.maxStudents} students · warm-up ${run.warmupSec}s · ramp ${run.rampUpSec}s · hold/duration ${run.durationSec}s`}>
           <CapacityMetrics run={run} />
           {run.failure && <Notice tone="error" title="Test or cleanup needs attention">{run.failure}</Notice>}
           {!run.cleanupCompleted && <Button variant="danger" loading={busy === `cleanup:${run.id}`} onClick={() => void retryCleanup(run.id)}>Retry cleanup</Button>}
@@ -309,8 +328,9 @@ function CapacityMetrics({ run }: { run: CapacityRun }) {
     <div className="space-y-4">
       <Grid cols={3}>
         <StatCard label="Peak active students" value={m.peakActiveStudents} />
-        <StatCard label="Requests · throughput" value={m.requestCount} hint={`${m.throughputRps} req/s · ${m.errorRatePct}% errors`} tone={m.errorRatePct > 5 ? 'warn' : 'default'} />
+        <StatCard label="Requests · throughput" value={m.requestCount} hint={`${m.throughputRps} req/s · ${m.errorRatePct}% errors · ${m.timeoutCount} timeouts`} tone={m.errorRatePct > 5 ? 'warn' : 'default'} />
         <StatCard label="Latency p50 · p95 · p99" value={`${m.p50Ms ?? '—'} · ${m.p95Ms ?? '—'} · ${m.p99Ms ?? '—'} ms`} />
+        <StatCard label="Full-target hold" value={`${m.fullConcurrencyHoldSec}s`} hint={m.fullConcurrencyReached ? 'Target concurrency reached' : 'Target concurrency not reached'} />
         <StatCard label="Peak in-flight requests" value={m.peakInFlightRequests} />
         <StatCard label="Peak memory · event loop p95" value={`${m.peakRssMb} MB · ${m.eventLoopP95Ms ?? '—'} ms`} />
         <StatCard label="Process CPU time" value={`${m.cpuMs} ms`} />
@@ -318,9 +338,10 @@ function CapacityMetrics({ run }: { run: CapacityRun }) {
       </Grid>
       {Object.keys(m.endpointStats).length > 0 && <DataTable rows={Object.entries(m.endpointStats).map(([endpoint, stats]) => ({ endpoint, ...stats }))} rowKey={(x) => x.endpoint} caption="Capacity test endpoint metrics" columns={[
         { key: 'e', header: 'Student endpoint', cell: (x) => x.endpoint },
-        { key: 'n', header: 'Requests · errors', cell: (x) => `${x.requests} · ${x.failures}` },
+        { key: 'n', header: 'Requests · errors · timeouts', cell: (x) => `${x.requests} · ${x.failures} · ${x.timeouts}` },
         { key: 'p', header: 'p50 · p95 · p99 (ms)', cell: (x) => `${x.p50Ms ?? '—'} · ${x.p95Ms ?? '—'} · ${x.p99Ms ?? '—'}` },
       ]} />}
+      {Object.keys(m.replicaRequestCounts).length > 0 && <p className="text-sm text-fg-muted">Requests by Railway replica: {Object.entries(m.replicaRequestCounts).map(([id, count]) => `${id}: ${count}`).join(' · ')}</p>}
       {run.stopReason && <p className="text-xs text-fg-subtle">Stopped: {run.stopReason.replace(/_/g, ' ').toLowerCase()}</p>}
       {run.samples.length > 0 && <p className="text-xs text-fg-subtle">Latest sample: {run.samples.at(-1)!.activeStudents} active students · {run.samples.at(-1)!.intervalRps} req/s · p95 {run.samples.at(-1)!.p95Ms ?? '—'} ms.</p>}
     </div>

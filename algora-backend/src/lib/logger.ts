@@ -33,6 +33,9 @@ export const requestLogger: RequestHandler = (req, res, next) => {
   const incoming = req.header('x-request-id');
   req.id = incoming && /^[A-Za-z0-9._-]{8,64}$/.test(incoming) ? incoming : crypto.randomUUID();
   res.setHeader('x-request-id', req.id);
+  const loadTestRunId = req.header('x-capacity-test-run-id');
+  const isLoadTestRequest = !!loadTestRunId && /^[a-f\d]{24}$/i.test(loadTestRunId);
+  if (isLoadTestRequest) res.setHeader('x-railway-replica-id', process.env.RAILWAY_REPLICA_ID ?? 'unknown');
   const t0 = process.hrtime.bigint();
   res.on('finish', () => {
     if (req.path === '/health' || req.path === '/ready') return;
@@ -41,6 +44,10 @@ export const requestLogger: RequestHandler = (req, res, next) => {
     const requestTimings = ms >= 1_000 ? res.locals.requestTimings : undefined;
     write(level, 'request', {
       reqId: req.id, method: req.method, path: req.baseUrl + req.path, status: res.statusCode, ms: Math.round(ms),
+      ...(isLoadTestRequest ? {
+        loadTestRunId,
+        railwayReplicaId: process.env.RAILWAY_REPLICA_ID ?? 'unknown',
+      } : {}),
       ...(requestTimings && Object.keys(requestTimings).length ? { timings: requestTimings } : {}),
       user: req.user ? String(req.user._id) : undefined, role: req.user?.role,
     });

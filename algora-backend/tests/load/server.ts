@@ -14,13 +14,15 @@ import mongoose from 'mongoose';
 };
 const N = Number(process.env.LOAD_STUDENTS ?? 200);
 const LATENCY = Number(process.env.LOAD_PROVIDER_LATENCY_MS ?? 250);
+const SYNC_MODE = process.env.LOAD_SYNC_MODE ?? 'mock-failover';
+if (!['off', 'mock', 'mock-failover'].includes(SYNC_MODE)) throw new Error('LOAD_SYNC_MODE must be off, mock, or mock-failover');
 
 (async () => {
   const rs = await MongoMemoryReplSet.create({ replSet: { count: 1 } });
   Object.assign(process.env, {
     // Keep the real rate limiters enabled for sustained runs: LOAD_NODE_ENV=development.
     NODE_ENV: process.env.LOAD_NODE_ENV ?? 'test', PORT: '5200', MONGODB_URI: rs.getUri(), GOOGLE_CLIENT_ID: 'load', SUPER_ADMIN_EMAIL: 'admin@example.com',
-    SESSION_SECRET: 'z'.repeat(40), FRONTEND_URL: 'http://localhost:3000', LEETCODE_SYNC_ENABLED: 'true',
+    SESSION_SECRET: 'z'.repeat(40), FRONTEND_URL: 'http://localhost:3000', LEETCODE_SYNC_ENABLED: String(SYNC_MODE !== 'off'),
     LEETCODE_GLOBAL_RATE_PER_MIN: process.env.LOAD_RATE ?? '600', LEETCODE_ALFA_RATE_PER_MIN: process.env.LOAD_RATE ?? '600',
     LEETCODE_STUDENT_COOLDOWN_SEC: process.env.LOAD_COOLDOWN ?? '20', LEETCODE_CONCURRENCY: '3', LEETCODE_PROVIDER_RECOVERY_INTERVAL_SEC: '20',
     LEETCODE_BOOTCAMP_HOURS: '00:00-23:59', LEETCODE_BOOTCAMP_DAYS: '0,1,2,3,4,5,6',
@@ -66,33 +68,43 @@ const LATENCY = Number(process.env.LOAD_PROVIDER_LATENCY_MS ?? 250);
   // ---- fake transports ----
   const outage: Record<string, boolean> = {};
   const counts: Record<string, number> = { direct: 0, alfa: 0, 'leetcode-query': 0 };
+  const providerAttempts: number[] = [];
+  const recordProviderAttempt = (provider: string) => { counts[provider]++; providerAttempts.push(Date.now()); };
+  const maxRequestsPerMinute = () => {
+    let start = 0, max = 0;
+    for (let end = 0; end < providerAttempts.length; end++) {
+      while (providerAttempts[end] - providerAttempts[start] >= 60_000) start++;
+      max = Math.max(max, end - start + 1);
+    }
+    return max;
+  };
   const sleep = (ms: number, signal?: AbortSignal) => new Promise<void>((res, rej) => { const t = setTimeout(res, ms); signal?.addEventListener('abort', () => { clearTimeout(t); rej(Object.assign(new Error('aborted'), { name: 'AbortError' })); }, { once: true }); });
   const refused = () => Object.assign(new Error('fetch failed'), { cause: { code: 'ECONNREFUSED' } });
   const rows = (u: string, limit: number) => (data.get(u) ?? []).slice(0, limit);
   const direct = { kind: 'mock' as const, send: async (r: any) => {
-    counts.direct++; if (outage.direct) throw refused(); await sleep(LATENCY, r.signal);
+    recordProviderAttempt('direct'); if (outage.direct) throw refused(); await sleep(LATENCY, r.signal);
     const b = JSON.parse(r.body); const u = b.variables.username;
     const body = data.has(u) ? { data: { recentAcSubmissionList: rows(u, b.variables.limit) } } : { errors: [{ message: 'That user does not exist.' }] };
     return { status: 200, headers: { get: () => null }, text: async () => JSON.stringify(body) };
   } };
   const alfa = { kind: 'mock' as const, send: async (r: any) => {
-    counts.alfa++; if (outage.alfa) throw refused(); await sleep(LATENCY, r.signal);
+    recordProviderAttempt('alfa'); if (outage.alfa) throw refused(); await sleep(LATENCY, r.signal);
     const u = decodeURIComponent(new URL(r.url).pathname.split('/')[1]); const lim = Number(new URL(r.url).searchParams.get('limit') ?? 20);
     const list = rows(u, lim).map(({ id: _drop, ...x }) => x); // Alfa does not return ids
     return { status: 200, headers: { get: () => null }, text: async () => JSON.stringify({ count: list.length, submission: list }) };
   } };
-  const lqClient = { graphql: async (q: any) => { counts['leetcode-query']++; if (outage['leetcode-query']) throw refused(); await sleep(LATENCY); return { data: { recentAcSubmissionList: rows(q.variables.username, q.variables.limit) } }; },
+  const lqClient = { graphql: async (q: any) => { recordProviderAttempt('leetcode-query'); if (outage['leetcode-query']) throw refused(); await sleep(LATENCY); return { data: { recentAcSubmissionList: rows(q.variables.username, q.variables.limit) } }; },
     recent_submissions: async () => [], user: async () => ({ matchedUser: { profile: { aboutMe: '' } } }) };
   const ok = () => ({ authorized: true });
   setProvidersForTests([new DirectProvider(direct, ok, 'load'), new AlfaProvider(alfa, 'https://alfa.load', ok, 'load', 0), new LeetCodeQueryProvider(async () => lqClient as any, ok, 'mock', 'accepted')]);
 
   const server = createApp().listen(5200, () => console.log(`LOAD_READY uri=${rs.getUri()} pid=${process.pid}`));
-  const stop = startLeetcodeSyncJob();
+  const stop = SYNC_MODE === 'off' ? () => {} : startLeetcodeSyncJob();
   http.createServer((req, res) => {
     let b = ''; req.on('data', (d) => (b += d)); req.on('end', () => {
       if (req.url === '/outage') { const j = JSON.parse(b); outage[j.provider] = !!j.on; }
       if (req.url === '/expected') return res.end(JSON.stringify(Object.fromEntries([...data].map(([u, r]) => [u, Math.min(20, r.length)]))));
-      res.end(JSON.stringify({ counts, outage }));
+      res.end(JSON.stringify({ counts, outage, maxRequestsPerMinute: maxRequestsPerMinute() }));
     });
   }).listen(5201, '127.0.0.1');
   process.on('SIGTERM', async () => { stop(); server.close(); await mongoose.disconnect(); await rs.stop(); process.exit(0); });

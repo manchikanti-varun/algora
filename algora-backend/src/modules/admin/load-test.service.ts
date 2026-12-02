@@ -15,9 +15,12 @@ const LEASE_KEY = 'production-capacity-test';
 const LEASE_TTL_MS = 30_000;
 const MAX_STUDENTS = 300;
 const DURATION_MS = 2 * 60_000;
+const MAX_EXTERNAL_HOLD_MS = 15 * 60_000;
 const MAX_REQUESTS_PER_SECOND = 20;
 const MAX_RAMP_UP_MS = 60_000;
 const STUDENT_ARRIVAL_RATE_PER_SECOND = 5;
+const EXTERNAL_WARMUP_MS = 30_000;
+const EXTERNAL_WARMUP_STUDENTS = 10;
 const PAGE_THINK_TIME_MS = 5_000;
 const PAGE_THINK_TIME_STEP_MS = 5_000;
 const SESSION_PAUSE_MS = 20_000;
@@ -42,20 +45,24 @@ interface SyntheticData {
 interface Metrics {
   requestCount: number;
   failureCount: number;
+  timeoutCount: number;
   errorRatePct: number;
   statusCounts: Record<string, number>;
-  endpointStats: Record<string, { requests: number; failures: number; p50Ms: number | null; p95Ms: number | null; p99Ms: number | null; maxMs: number | null }>;
+  endpointStats: Record<string, { requests: number; failures: number; timeouts: number; p50Ms: number | null; p95Ms: number | null; p99Ms: number | null; maxMs: number | null }>;
   p50Ms: number | null;
   p95Ms: number | null;
   p99Ms: number | null;
   throughputRps: number;
   peakActiveStudents: number;
+  fullConcurrencyReached: boolean;
+  fullConcurrencyHoldSec: number;
   peakInFlightRequests: number;
   peakRssMb: number;
   eventLoopP95Ms: number | null;
   cpuMs: number;
   syntheticStudentsCreated: number;
   syntheticStudentsDeleted: number;
+  replicaRequestCounts: Record<string, number>;
   samples: Array<{ atSec: number; activeStudents: number; requests: number; failures: number; intervalRps: number; p95Ms: number | null; rssMb: number }>;
 }
 
@@ -64,6 +71,7 @@ interface StartOptions {
   port: number;
   maxStudents?: number;
   durationMs?: number;
+  targetMode?: 'local' | 'external';
 }
 
 const running = new Map<string, AbortController>();
@@ -73,11 +81,49 @@ const samplePercentile = (values: number[], p: number): number | null => {
   return Math.round(sorted[Math.min(sorted.length - 1, Math.ceil(p / 100 * sorted.length) - 1)]);
 };
 const emptyMetrics = (): Metrics => ({
-  requestCount: 0, failureCount: 0, errorRatePct: 0, statusCounts: {}, endpointStats: {},
+  requestCount: 0, failureCount: 0, timeoutCount: 0, errorRatePct: 0, statusCounts: {},
+  endpointStats: Object.fromEntries(ENDPOINTS.map((endpoint) => [endpoint, {
+    requests: 0, failures: 0, timeouts: 0, p50Ms: null, p95Ms: null, p99Ms: null, maxMs: null,
+  }])),
   p50Ms: null, p95Ms: null, p99Ms: null, throughputRps: 0,
-  peakActiveStudents: 0, peakInFlightRequests: 0, peakRssMb: 0,
+  peakActiveStudents: 0, fullConcurrencyReached: false, fullConcurrencyHoldSec: 0,
+  peakInFlightRequests: 0, peakRssMb: 0,
   eventLoopP95Ms: null, cpuMs: 0, syntheticStudentsCreated: 0, syntheticStudentsDeleted: 0, samples: [],
+  replicaRequestCounts: {},
 });
+
+function externalTargetUrl() {
+  const raw = env.LOAD_TEST_EXTERNAL_API_URL;
+  if (!raw) throw conflict('External capacity-test URL is not configured', 'LOAD_TEST_EXTERNAL_TARGET_UNAVAILABLE');
+  if (!env.LOAD_TEST_DATABASE_ISOLATED) {
+    throw conflict('External capacity tests require an explicitly isolated staging database', 'LOAD_TEST_DATABASE_NOT_ISOLATED');
+  }
+  if (env.LEETCODE_SYNC_ENABLED) {
+    throw conflict('Disable LeetCode synchronization before starting external browsing tests', 'LOAD_TEST_SYNC_ENABLED');
+  }
+  const target = new URL(raw);
+  if (target.username || target.password || target.search || target.hash || target.pathname.replace(/\/$/, '') !== '/api/v1') {
+    throw conflict('External capacity-test URL must be a public /api/v1 URL without credentials or query parameters', 'LOAD_TEST_EXTERNAL_TARGET_INVALID');
+  }
+  if (env.NODE_ENV === 'test') return target.toString().replace(/\/$/, '');
+  const railwayEnvironment = process.env.RAILWAY_ENVIRONMENT_NAME?.toLowerCase() ?? '';
+  const publicDomain = process.env.RAILWAY_PUBLIC_DOMAIN?.toLowerCase();
+  if (target.protocol !== 'https:' || !railwayEnvironment.includes('staging') ||
+    !publicDomain || target.hostname.toLowerCase() !== publicDomain || !process.env.RAILWAY_REPLICA_ID) {
+    throw conflict('External capacity tests require this isolated Railway staging service public URL and replica ID', 'LOAD_TEST_EXTERNAL_TARGET_UNSAFE');
+  }
+  return target.toString().replace(/\/$/, '');
+}
+
+export function externalLoadTestAvailable() {
+  if (!env.LOAD_TEST_EXTERNAL_API_URL || !env.isProd || !env.LOAD_TEST_DATABASE_ISOLATED || env.LEETCODE_SYNC_ENABLED) return false;
+  try {
+    externalTargetUrl();
+    return true;
+  } catch {
+    return false;
+  }
+}
 const sleep = (ms: number, signal: AbortSignal) => new Promise<void>((resolve) => {
   if (signal.aborted || ms <= 0) return resolve();
   const timer = setTimeout(done, ms);
@@ -129,13 +175,20 @@ function metricsSnapshot(state: {
   startedAt: number;
   requestCount: number;
   failureCount: number;
+  timeoutCount: number;
   statusCounts: Record<string, number>;
   latencies: number[];
   endpointLatencies: Record<Endpoint, number[]>;
   endpointFailures: Record<Endpoint, number>;
+  endpointTimeouts: Record<Endpoint, number>;
   endpointRequestCounts: Record<Endpoint, number>;
   activeStudents: number;
   peakActiveStudents: number;
+  fullConcurrencyReached: boolean;
+  fullConcurrencyReachedAt: number | null;
+  steadyStateStartedAt: number | null;
+  fullConcurrencyHoldSec: number;
+  plannedEndAt: number;
   inFlight: number;
   peakInFlightRequests: number;
   peakRssMb: number;
@@ -143,24 +196,36 @@ function metricsSnapshot(state: {
   cpuMs: number;
   syntheticStudentsCreated: number;
   syntheticStudentsDeleted: number;
+  replicaRequestCounts: Record<string, number>;
   samples: Metrics['samples'];
 }): Metrics {
   const elapsedSec = Math.max(0.001, (Date.now() - state.startedAt) / 1000);
   const summary = summarize(state.latencies, state.failureCount);
+  const holdStartedAt = state.steadyStateStartedAt ?? state.fullConcurrencyReachedAt;
   const endpointStats = Object.fromEntries(ENDPOINTS.map((name) => [
     name,
-    { ...summarize(state.endpointLatencies[name], state.endpointFailures[name]), requests: state.endpointRequestCounts[name] },
+    {
+      ...summarize(state.endpointLatencies[name], state.endpointFailures[name]),
+      requests: state.endpointRequestCounts[name],
+      timeouts: state.endpointTimeouts[name],
+    },
   ]));
   return {
     requestCount: state.requestCount, failureCount: state.failureCount,
     errorRatePct: state.requestCount ? Math.round(state.failureCount / state.requestCount * 10_000) / 100 : 0,
+    timeoutCount: state.timeoutCount,
     statusCounts: { ...state.statusCounts }, endpointStats,
     p50Ms: summary.p50Ms, p95Ms: summary.p95Ms, p99Ms: summary.p99Ms,
     throughputRps: Math.round(state.requestCount / elapsedSec * 100) / 100,
     peakActiveStudents: state.peakActiveStudents, peakInFlightRequests: state.peakInFlightRequests,
+    fullConcurrencyReached: state.fullConcurrencyReached,
+    fullConcurrencyHoldSec: holdStartedAt === null
+      ? state.fullConcurrencyHoldSec
+      : Math.max(0, Math.floor((Math.min(Date.now(), state.plannedEndAt) - holdStartedAt) / 1000)),
     peakRssMb: state.peakRssMb, eventLoopP95Ms: state.eventLoopP95Ms,
     cpuMs: state.cpuMs, syntheticStudentsCreated: state.syntheticStudentsCreated,
-    syntheticStudentsDeleted: state.syntheticStudentsDeleted, samples: [...state.samples],
+    syntheticStudentsDeleted: state.syntheticStudentsDeleted,
+    replicaRequestCounts: { ...state.replicaRequestCounts }, samples: [...state.samples],
   };
 }
 
@@ -291,9 +356,27 @@ export async function beginProductionLoadTest(options: StartOptions) {
   if (!Number.isInteger(options.port) || options.port < 1 || options.port > 65535) throw conflict('Could not determine the local API port', 'LOAD_TEST_PORT_UNAVAILABLE');
   const maxStudents = options.maxStudents ?? MAX_STUDENTS;
   const durationMs = options.durationMs ?? DURATION_MS;
-  if (maxStudents < 1 || maxStudents > MAX_STUDENTS || durationMs < 1_000 || durationMs > DURATION_MS) {
+  const targetMode = options.targetMode ?? 'local';
+  const maxDurationMs = targetMode === 'external' ? MAX_EXTERNAL_HOLD_MS : DURATION_MS;
+  if (!Number.isInteger(maxStudents) || maxStudents < 1 || maxStudents > MAX_STUDENTS ||
+    !Number.isInteger(durationMs) || durationMs < 1_000 || durationMs > maxDurationMs) {
     throw conflict('Capacity-test bounds exceed the production safety limits', 'LOAD_TEST_LIMIT_EXCEEDED');
   }
+  const targetBaseUrl = targetMode === 'external'
+    ? externalTargetUrl()
+    : `http://127.0.0.1:${options.port}/api/v1`;
+  const warmupMs = targetMode === 'external' ? EXTERNAL_WARMUP_MS : 0;
+  const warmupStudents = targetMode === 'external' ? Math.min(maxStudents, EXTERNAL_WARMUP_STUDENTS) : 0;
+  const remainingStudents = maxStudents - warmupStudents;
+  const rampUpMs = targetMode === 'external'
+    ? remainingStudents
+      ? Math.min(MAX_RAMP_UP_MS, Math.ceil(remainingStudents / STUDENT_ARRIVAL_RATE_PER_SECOND * 1000))
+      : 0
+    : Math.min(
+      MAX_RAMP_UP_MS,
+      durationMs / 2,
+      Math.ceil(maxStudents / STUDENT_ARRIVAL_RATE_PER_SECOND * 1000),
+    );
   const lease = await acquireLease(LEASE_KEY, LEASE_TTL_MS);
   if (!lease) return null;
   try {
@@ -305,12 +388,18 @@ export async function beginProductionLoadTest(options: StartOptions) {
       status: 'PREPARING',
       maxStudents,
       durationSec: Math.round(durationMs / 1000),
+      warmupSec: warmupMs / 1000,
+      rampUpSec: Math.ceil(rampUpMs / 1000),
+      targetMode,
       cleanupCompleted: false,
       metrics: emptyMetrics(),
     });
     const controller = new AbortController();
     running.set(String(run._id), controller);
-    void executeRun(String(run._id), options.port, maxStudents, durationMs, lease, controller).catch(async (error) => {
+    void executeRun(
+      String(run._id), targetBaseUrl, targetMode === 'external', maxStudents, durationMs,
+      warmupMs, warmupStudents, rampUpMs, lease, controller,
+    ).catch(async (error) => {
       controller.abort();
       log.error('capacity test runner terminated unexpectedly', { runId: String(run._id), error });
       try {
@@ -353,9 +442,13 @@ export async function beginProductionLoadTest(options: StartOptions) {
 
 async function executeRun(
   runId: string,
-  port: number,
+  targetBaseUrl: string,
+  holdAfterRamp: boolean,
   maxStudents: number,
   durationMs: number,
+  warmupMs: number,
+  warmupStudents: number,
+  rampUpMs: number,
   lease: Lease,
   controller: AbortController,
 ) {
@@ -370,14 +463,20 @@ async function executeRun(
   let cpuStart = process.cpuUsage();
   const endpointLatencies: Record<Endpoint, number[]> = { dashboard: [], courses: [], chapter: [], leaderboard: [] };
   const endpointFailures: Record<Endpoint, number> = { dashboard: 0, courses: 0, chapter: 0, leaderboard: 0 };
+  const endpointTimeouts: Record<Endpoint, number> = { dashboard: 0, courses: 0, chapter: 0, leaderboard: 0 };
   const endpointRequestCounts: Record<Endpoint, number> = { dashboard: 0, courses: 0, chapter: 0, leaderboard: 0 };
   const state = {
     startedAt, requestCount: 0, failureCount: 0, statusCounts: {} as Record<string, number>,
+    timeoutCount: 0,
     latencies: [] as number[],
-    endpointLatencies, endpointFailures, endpointRequestCounts,
+    endpointLatencies, endpointFailures, endpointTimeouts, endpointRequestCounts,
     activeStudents: 0, peakActiveStudents: 0, inFlight: 0, peakInFlightRequests: 0,
+    fullConcurrencyReached: false, fullConcurrencyReachedAt: null as number | null,
+    steadyStateStartedAt: null as number | null, fullConcurrencyHoldSec: 0,
+    plannedEndAt: 0,
     peakRssMb: 0, eventLoopP95Ms: null as number | null, cpuMs: 0,
     syntheticStudentsCreated: 0, syntheticStudentsDeleted: 0,
+    replicaRequestCounts: {} as Record<string, number>,
     samples: [] as Metrics['samples'],
   };
   let nextRequestAt = Date.now();
@@ -408,14 +507,20 @@ async function executeRun(
     const stopRequest = () => requestController.abort();
     signal.addEventListener('abort', stopRequest, { once: true });
     try {
-      const response = await fetch(`http://127.0.0.1:${port}/api/v1${path}`, {
-        headers: { cookie: `algora_session=${token}` },
+      const response = await fetch(`${targetBaseUrl}${path}`, {
+        headers: {
+          cookie: `algora_session=${token}`,
+          'x-capacity-test-run-id': runId,
+        },
+        redirect: 'error',
         signal: requestController.signal,
       });
       status = String(response.status);
+      const replicaId = response.headers.get('x-railway-replica-id') ?? 'unknown';
+      state.replicaRequestCounts[replicaId] = (state.replicaRequestCounts[replicaId] ?? 0) + 1;
       await response.arrayBuffer();
     } catch {
-      status = signal.aborted ? 'ABORTED' : 'TIMEOUT_OR_NETWORK_ERROR';
+      status = signal.aborted ? 'ABORTED' : requestController.signal.aborted ? 'TIMEOUT' : 'NETWORK_ERROR';
     } finally {
       clearTimeout(timeout);
       signal.removeEventListener('abort', stopRequest);
@@ -425,6 +530,10 @@ async function executeRun(
         state.latencies.push(elapsed);
         state.endpointLatencies[endpoint].push(elapsed);
         state.statusCounts[status] = (state.statusCounts[status] ?? 0) + 1;
+        if (status === 'TIMEOUT') {
+          state.timeoutCount++;
+          state.endpointTimeouts[endpoint]++;
+        }
         if (Number(status) >= 400 || status === 'TIMEOUT_OR_NETWORK_ERROR') {
           state.failureCount++;
           state.endpointFailures[endpoint]++;
@@ -467,11 +576,7 @@ async function executeRun(
     const users = await User.find({ _id: { $in: synthetic.userIds } }, '_id sessionVersion').sort({ _id: 1 }).lean();
     const batchCourseId = String(synthetic.batchCourseId);
     const chapterId = String(synthetic.chapterId);
-    const rampUpMs = Math.min(
-      MAX_RAMP_UP_MS,
-      durationMs / 2,
-      Math.ceil(maxStudents / STUDENT_ARRIVAL_RATE_PER_SECOND * 1000),
-    );
+    state.plannedEndAt = startedAt + (holdAfterRamp ? warmupMs + rampUpMs : 0) + durationMs;
     const workers = users.map((user, index) => {
       const token = signSession(String(user._id), user.sessionVersion ?? 0);
       const courseQuery = `?batchCourseId=${batchCourseId}`;
@@ -482,14 +587,27 @@ async function executeRun(
         ['leaderboard', `/student/leaderboard${courseQuery}`],
       ];
       if (index % 4 !== 0) journey.pop();
-      const arrivalDelayMs = users.length > 1 ? index * rampUpMs / (users.length - 1) : 0;
+      const rampingStudents = maxStudents - warmupStudents;
+      const arrivalDelayMs = holdAfterRamp
+        ? index < warmupStudents
+          ? 0
+          : warmupMs + (rampingStudents > 1 ? (index - warmupStudents) * rampUpMs / (rampingStudents - 1) : 0)
+        : users.length > 1 ? index * rampUpMs / (users.length - 1) : 0;
       return (async () => {
         await sleep(arrivalDelayMs, signal);
         if (signal.aborted) return;
         state.activeStudents++;
         state.peakActiveStudents = Math.max(state.peakActiveStudents, state.activeStudents);
+        if (state.activeStudents === maxStudents && state.fullConcurrencyReachedAt === null) {
+          state.fullConcurrencyReached = true;
+          state.fullConcurrencyReachedAt = Date.now();
+          if (holdAfterRamp) {
+            state.steadyStateStartedAt = Math.max(state.fullConcurrencyReachedAt, startedAt + warmupMs);
+            state.plannedEndAt = state.steadyStateStartedAt + durationMs;
+          }
+        }
         try {
-          while (!signal.aborted && Date.now() - startedAt < durationMs) {
+          while (!signal.aborted && Date.now() < state.plannedEndAt) {
             for (let step = 0; step < journey.length; step++) {
               if (signal.aborted) break;
               const [endpoint, path] = journey[step];
@@ -506,8 +624,8 @@ async function executeRun(
       })();
     });
 
-    while (!signal.aborted && Date.now() - startedAt < durationMs) {
-      const remainingMs = durationMs - (Date.now() - startedAt);
+    while (!signal.aborted && Date.now() < state.plannedEndAt) {
+      const remainingMs = state.plannedEndAt - Date.now();
       await sleep(Math.min(5_000, remainingMs), signal);
       if (signal.aborted) break;
       state.eventLoopP95Ms = Math.round(monitor.percentile(95) / 1e6);
@@ -542,7 +660,7 @@ async function executeRun(
       previousFailureCount = state.failureCount;
       previousLatencyCount = state.latencies.length;
       previousSampleAt = now;
-      if (now - startedAt >= durationMs) break;
+      if (now >= state.plannedEndAt) break;
     }
     if (signal.aborted && !stopReason) {
       const current = await LoadTestRun.findById(runId, 'stopRequested').lean();
@@ -572,6 +690,10 @@ async function executeRun(
     clearInterval(monitorStop);
     monitor.disable();
     try {
+      const holdStartedAt = state.steadyStateStartedAt ?? state.fullConcurrencyReachedAt;
+      state.fullConcurrencyHoldSec = holdStartedAt
+        ? Math.max(0, Math.floor((Math.min(Date.now(), state.plannedEndAt) - holdStartedAt) / 1000))
+        : 0;
       const current = await LoadTestRun.findById(runId).lean();
       state.syntheticStudentsDeleted = await cleanupSyntheticData(storedSyntheticData(current?.synthetic) ?? synthetic);
       await LoadTestRun.updateOne({ _id: runId }, {
@@ -635,18 +757,26 @@ export async function retryLoadTestCleanup(runId: string) {
 }
 
 export function publicLoadTestRun(run: any) {
+  const metrics = { ...emptyMetrics(), ...(run.metrics ?? {}) };
+  metrics.endpointStats = Object.fromEntries(ENDPOINTS.map((endpoint) => [
+    endpoint,
+    { ...emptyMetrics().endpointStats[endpoint], ...(metrics.endpointStats?.[endpoint] ?? {}) },
+  ]));
   return {
     id: String(run._id),
     status: run.status,
+    targetMode: run.targetMode ?? 'local',
     maxStudents: run.maxStudents,
     durationSec: run.durationSec,
+    warmupSec: run.warmupSec ?? 0,
+    rampUpSec: run.rampUpSec ?? 0,
     createdAt: run.createdAt,
     startedAt: run.startedAt ?? null,
     finishedAt: run.finishedAt ?? null,
     stopReason: run.stopReason ?? null,
     failure: run.failure ?? null,
     cleanupCompleted: run.cleanupCompleted,
-    metrics: run.metrics ?? emptyMetrics(),
+    metrics,
     samples: run.samples ?? [],
   };
 }
