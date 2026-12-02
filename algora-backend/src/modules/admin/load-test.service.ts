@@ -16,14 +16,14 @@ const LEASE_TTL_MS = 30_000;
 const MAX_STUDENTS = 300;
 const DURATION_MS = 2 * 60_000;
 const MAX_REQUESTS_PER_SECOND = 20;
+const MAX_RAMP_UP_MS = 60_000;
+const STUDENT_ARRIVAL_RATE_PER_SECOND = 5;
+const PAGE_THINK_TIME_MS = 5_000;
+const PAGE_THINK_TIME_STEP_MS = 5_000;
+const SESSION_PAUSE_MS = 20_000;
+const SESSION_PAUSE_STEP_MS = 5_000;
 const ERROR_RATE_LIMIT = 0.05;
 const LATENCY_LIMIT_MS = 2_000;
-const STAGES = [
-  { atSec: 0, students: 50 },
-  { atSec: 30, students: 100 },
-  { atSec: 60, students: 200 },
-  { atSec: 90, students: MAX_STUDENTS },
-] as const;
 const ENDPOINTS = ['dashboard', 'courses', 'chapter', 'leaderboard'] as const;
 type Endpoint = (typeof ENDPOINTS)[number];
 type TerminalStatus = 'SUCCEEDED' | 'STOPPED' | 'FAILED';
@@ -467,6 +467,11 @@ async function executeRun(
     const users = await User.find({ _id: { $in: synthetic.userIds } }, '_id sessionVersion').sort({ _id: 1 }).lean();
     const batchCourseId = String(synthetic.batchCourseId);
     const chapterId = String(synthetic.chapterId);
+    const rampUpMs = Math.min(
+      MAX_RAMP_UP_MS,
+      durationMs / 2,
+      Math.ceil(maxStudents / STUDENT_ARRIVAL_RATE_PER_SECOND * 1000),
+    );
     const workers = users.map((user, index) => {
       const token = signSession(String(user._id), user.sessionVersion ?? 0);
       const courseQuery = `?batchCourseId=${batchCourseId}`;
@@ -476,20 +481,24 @@ async function executeRun(
         ['chapter', `/student/chapters/${chapterId}${courseQuery}`],
         ['leaderboard', `/student/leaderboard${courseQuery}`],
       ];
+      if (index % 4 !== 0) journey.pop();
+      const arrivalDelayMs = users.length > 1 ? index * rampUpMs / (users.length - 1) : 0;
       return (async () => {
-        const stage = STAGES.find((item) => index < item.students)?.atSec ?? STAGES[STAGES.length - 1].atSec;
-        await sleep(stage * 1000, signal);
+        await sleep(arrivalDelayMs, signal);
         if (signal.aborted) return;
         state.activeStudents++;
         state.peakActiveStudents = Math.max(state.peakActiveStudents, state.activeStudents);
         try {
           while (!signal.aborted && Date.now() - startedAt < durationMs) {
-            for (const [endpoint, path] of journey) {
+            for (let step = 0; step < journey.length; step++) {
               if (signal.aborted) break;
+              const [endpoint, path] = journey[step];
               await request(endpoint, token, path);
-              await sleep(250, signal);
+              if (step < journey.length - 1) {
+                await sleep(PAGE_THINK_TIME_MS + ((index + step) % 4) * PAGE_THINK_TIME_STEP_MS, signal);
+              }
             }
-            await sleep(5_000 + (index % 5) * 500, signal);
+            await sleep(SESSION_PAUSE_MS + (index % 5) * SESSION_PAUSE_STEP_MS, signal);
           }
         } finally {
           state.activeStudents--;

@@ -217,7 +217,7 @@ function CapacityTests() {
   const start = async () => {
     if (!await confirm({
       title: 'Run a production capacity test?',
-      body: 'This ramps 50 → 100 → 200 → 300 temporary students over 2 minutes and sends up to 20 requests/second to this API instance. It exercises read-only student dashboard, course, chapter and leaderboard requests; it does not call LeetCode. Temporary students may briefly affect student totals. The run stops after two consecutive samples above 5% errors or 2-second p95 latency, then removes only its own test records.',
+      body: 'This gradually activates up to 300 temporary students at about 5 new students per second, reaching the cap within 60 seconds. Each student browses the dashboard, courses and a chapter sequentially with 5–20 seconds of reading time between pages; 1 in 4 also checks the leaderboard. Students pause 20–40 seconds between browsing cycles. Requests are capped at 20 per second and target this API instance. The test is read-only and does not call LeetCode. Temporary students may briefly affect student totals. It stops after two consecutive samples above 5% errors or 2-second p95 latency, then removes only its own test records.',
       confirmLabel: 'Start production test',
       danger: true,
     })) return;
@@ -252,7 +252,7 @@ function CapacityTests() {
   return (
     <div className="space-y-4">
       <Notice tone="warn" title="Production load test">
-        Fixed, bounded test only: up to 300 synthetic students, 2 minutes, 20 requests/second. It targets this backend instance and its database; synthetic users are removed automatically. No real student records or LeetCode requests are used.
+        Fixed, bounded test only: up to 300 synthetic students, 2 minutes, gradual arrivals and realistic sequential browsing with reading pauses, capped at 20 requests/second. It targets this backend instance and its database; synthetic users are removed automatically. No real student records or LeetCode requests are used.
       </Notice>
       <Card title="Start a test" description="A single run is allowed at a time. Results are retained here after test students are removed.">
         <Button variant="danger" loading={busy === 'start'} disabled={!!active} onClick={() => void start()}>Start production capacity test</Button>

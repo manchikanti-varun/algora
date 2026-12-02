@@ -1,5 +1,6 @@
 import { once } from 'node:events';
 import type { AddressInfo } from 'node:net';
+import express from 'express';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { env } from '../src/config/env';
 import { Batch, LoadTestRun, User } from '../src/models';
@@ -28,6 +29,33 @@ async function waitForTerminalStatus(runId: string) {
 }
 
 describe('production capacity test', () => {
+  it('gradually ramps student arrivals instead of starting the whole cohort together', async () => {
+    const adminLogin = await login(tok('capacity-ramp-admin', env.SUPER_ADMIN_EMAIL, 'Admin'));
+    expect(adminLogin.res.status).toBe(200);
+    const admin = await User.findOne({ role: 'SUPER_ADMIN' }).lean();
+    const arrivals: number[] = [];
+    const testApp = express();
+    testApp.use('/api/v1', (_req, res) => {
+      arrivals.push(Date.now());
+      res.sendStatus(200);
+    });
+    const server = testApp.listen(0);
+    await once(server, 'listening');
+    try {
+      const port = (server.address() as AddressInfo).port;
+      const run = await beginProductionLoadTest({
+        createdBy: String(admin!._id), port, maxStudents: 3, durationMs: 2_000,
+      });
+      expect(run).not.toBeNull();
+      const finished = await waitForTerminalStatus(String(run!._id));
+      expect(finished.status).toBe('SUCCEEDED');
+      expect(arrivals).toHaveLength(3);
+      expect(Math.max(...arrivals) - Math.min(...arrivals)).toBeGreaterThanOrEqual(400);
+    } finally {
+      await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+    }
+  });
+
   it('exposes app-side system health only to Super Admins', async () => {
     const adminLogin = await login(tok('system-health-admin', env.SUPER_ADMIN_EMAIL, 'Admin'));
     const health = await adminLogin.call('get', '/leetcode/integration/system-health');
