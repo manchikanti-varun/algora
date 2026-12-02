@@ -38,13 +38,13 @@ interface Job { _id: string; trigger: string; status: string; attempts: number; 
 interface Gap { _id: string; fullName: string; rollNumber: string; sync?: { lastGapAt?: string; lastSuccessAt?: string } }
 interface Ev { _id: string; type: string; provider?: string; toProvider?: string; kind?: string; message?: string; at: string; studentId?: { fullName: string; rollNumber: string } | null }
 interface CapacityRun {
-  id: string; status: string; targetMode: 'local' | 'external'; maxStudents: number; durationSec: number; warmupSec: number; rampUpSec: number;
+  id: string; status: string; targetMode?: 'local' | 'external'; maxStudents: number; durationSec: number; warmupSec?: number; rampUpSec?: number;
   createdAt: string; startedAt: string | null; finishedAt: string | null;
   stopReason: string | null; failure: string | null; cleanupCompleted: boolean;
   metrics: {
-    requestCount: number; failureCount: number; timeoutCount: number; errorRatePct: number; p50Ms: number | null; p95Ms: number | null; p99Ms: number | null;
-    throughputRps: number; peakActiveStudents: number; fullConcurrencyReached: boolean; fullConcurrencyHoldSec: number;
-    peakInFlightRequests: number; peakRssMb: number; eventLoopP95Ms: number | null; replicaRequestCounts: Record<string, number>;
+    requestCount: number; failureCount: number; timeoutCount?: number; errorRatePct: number; p50Ms: number | null; p95Ms: number | null; p99Ms: number | null;
+    throughputRps: number; peakActiveStudents: number; fullConcurrencyReached?: boolean; fullConcurrencyHoldSec?: number;
+    peakInFlightRequests: number; peakRssMb: number; eventLoopP95Ms: number | null; replicaRequestCounts?: Record<string, number>;
     cpuMs: number; syntheticStudentsCreated: number; syntheticStudentsDeleted: number;
     endpointStats: Record<string, { requests: number; failures: number; timeouts: number; p50Ms: number | null; p95Ms: number | null; p99Ms: number | null; maxMs: number | null }>;
   };
@@ -312,7 +312,7 @@ function CapacityTests() {
         <CapacityMetrics run={active} />
       </Card>}
       {data.data.runs.filter((run) => run.id !== active?.id).map((run) => (
-        <Card key={run.id} title={`Capacity test · ${run.status}`} description={`${fmtDateTime(run.createdAt)} · ${run.targetMode} target · cap ${run.maxStudents} students · warm-up ${run.warmupSec}s · ramp ${run.rampUpSec}s · hold/duration ${run.durationSec}s`}>
+        <Card key={run.id} title={`Capacity test · ${run.status}`} description={`${fmtDateTime(run.createdAt)} · ${run.targetMode ?? 'local'} target · cap ${run.maxStudents} students · warm-up ${run.warmupSec ?? 0}s · ramp ${run.rampUpSec ?? 0}s · hold/duration ${run.durationSec}s`}>
           <CapacityMetrics run={run} />
           {run.failure && <Notice tone="error" title="Test or cleanup needs attention">{run.failure}</Notice>}
           {!run.cleanupCompleted && <Button variant="danger" loading={busy === `cleanup:${run.id}`} onClick={() => void retryCleanup(run.id)}>Retry cleanup</Button>}
@@ -328,20 +328,20 @@ function CapacityMetrics({ run }: { run: CapacityRun }) {
     <div className="space-y-4">
       <Grid cols={3}>
         <StatCard label="Peak active students" value={m.peakActiveStudents} />
-        <StatCard label="Requests · throughput" value={m.requestCount} hint={`${m.throughputRps} req/s · ${m.errorRatePct}% errors · ${m.timeoutCount} timeouts`} tone={m.errorRatePct > 5 ? 'warn' : 'default'} />
+        <StatCard label="Requests · throughput" value={m.requestCount} hint={`${m.throughputRps} req/s · ${m.errorRatePct}% errors · ${m.timeoutCount ?? 0} timeouts`} tone={m.errorRatePct > 5 ? 'warn' : 'default'} />
         <StatCard label="Latency p50 · p95 · p99" value={`${m.p50Ms ?? '—'} · ${m.p95Ms ?? '—'} · ${m.p99Ms ?? '—'} ms`} />
-        <StatCard label="Full-target hold" value={`${m.fullConcurrencyHoldSec}s`} hint={m.fullConcurrencyReached ? 'Target concurrency reached' : 'Target concurrency not reached'} />
+        <StatCard label="Full-target hold" value={`${m.fullConcurrencyHoldSec ?? 0}s`} hint={m.fullConcurrencyReached ? 'Target concurrency reached' : 'Target concurrency not reached'} />
         <StatCard label="Peak in-flight requests" value={m.peakInFlightRequests} />
         <StatCard label="Peak memory · event loop p95" value={`${m.peakRssMb} MB · ${m.eventLoopP95Ms ?? '—'} ms`} />
         <StatCard label="Process CPU time" value={`${m.cpuMs} ms`} />
         <StatCard label="Temporary students" value={`${m.syntheticStudentsCreated} created · ${m.syntheticStudentsDeleted} deleted`} tone={run.cleanupCompleted ? 'good' : 'warn'} />
       </Grid>
-      {Object.keys(m.endpointStats).length > 0 && <DataTable rows={Object.entries(m.endpointStats).map(([endpoint, stats]) => ({ endpoint, ...stats }))} rowKey={(x) => x.endpoint} caption="Capacity test endpoint metrics" columns={[
+      {Object.keys(m.endpointStats ?? {}).length > 0 && <DataTable rows={Object.entries(m.endpointStats ?? {}).map(([endpoint, stats]) => ({ endpoint, ...stats }))} rowKey={(x) => x.endpoint} caption="Capacity test endpoint metrics" columns={[
         { key: 'e', header: 'Student endpoint', cell: (x) => x.endpoint },
-        { key: 'n', header: 'Requests · errors · timeouts', cell: (x) => `${x.requests} · ${x.failures} · ${x.timeouts}` },
+        { key: 'n', header: 'Requests · errors · timeouts', cell: (x) => `${x.requests} · ${x.failures} · ${x.timeouts ?? 0}` },
         { key: 'p', header: 'p50 · p95 · p99 (ms)', cell: (x) => `${x.p50Ms ?? '—'} · ${x.p95Ms ?? '—'} · ${x.p99Ms ?? '—'}` },
       ]} />}
-      {Object.keys(m.replicaRequestCounts).length > 0 && <p className="text-sm text-fg-muted">Requests by Railway replica: {Object.entries(m.replicaRequestCounts).map(([id, count]) => `${id}: ${count}`).join(' · ')}</p>}
+      {Object.keys(m.replicaRequestCounts ?? {}).length > 0 && <p className="text-sm text-fg-muted">Requests by Railway replica: {Object.entries(m.replicaRequestCounts ?? {}).map(([id, count]) => `${id}: ${count}`).join(' · ')}</p>}
       {run.stopReason && <p className="text-xs text-fg-subtle">Stopped: {run.stopReason.replace(/_/g, ' ').toLowerCase()}</p>}
       {run.samples.length > 0 && <p className="text-xs text-fg-subtle">Latest sample: {run.samples.at(-1)!.activeStudents} active students · {run.samples.at(-1)!.intervalRps} req/s · p95 {run.samples.at(-1)!.p95Ms ?? '—'} ms.</p>}
     </div>
