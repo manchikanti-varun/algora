@@ -9,8 +9,12 @@ export interface ChapterInfo { chapterId: string; title: string; order: number; 
 
 /** Chapters and problems currently visible for a batch-course. Missing access record = hidden. Distinct by slug within each chapter. */
 export async function visibleContent(batchCourseId: Types.ObjectId | string, courseId: Types.ObjectId | string): Promise<ChapterInfo[]> {
-  const vis = await BatchChapterAccess.find({ batchCourseId, isVisible: true }, 'chapterId').lean();
-  const chapters = await Chapter.find({ _id: { $in: vis.map((v) => v.chapterId) }, courseId, status: 'ACTIVE' }).sort({ order: 1 }).lean();
+  const [vis, courseChapters] = await Promise.all([
+    BatchChapterAccess.find({ batchCourseId, isVisible: true }, 'chapterId').lean(),
+    Chapter.find({ courseId, status: 'ACTIVE' }).sort({ order: 1 }).lean(),
+  ]);
+  const visibleIds = new Set(vis.map((v) => String(v.chapterId)));
+  const chapters = courseChapters.filter((chapter) => visibleIds.has(String(chapter._id)));
   const problems = await Problem.find({ chapterId: { $in: chapters.map((c) => c._id) }, status: 'ACTIVE' }).sort({ order: 1 }).lean();
   const byChapter = new Map<string, Map<string, ScopeProblem>>();
   for (const p of problems) {
