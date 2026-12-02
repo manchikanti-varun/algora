@@ -131,13 +131,13 @@ function Inner() {
       {(d.prev || d.next) && (
         <nav className="grid gap-3 sm:grid-cols-2" aria-label="Chapter navigation">
           {d.prev ? (
-            <Link href={link(d.prev)} className="flex items-center gap-3 rounded-lg border border-line bg-surface p-4 transition-colors hover:border-line-strong hover:bg-hover">
+            <Link href={link(d.prev)} prefetch={false} className="flex items-center gap-3 rounded-lg border border-line bg-surface p-4 transition-colors hover:border-line-strong hover:bg-hover">
               <ChevronLeft size={18} aria-hidden className="shrink-0 text-fg-subtle" />
               <span className="min-w-0"><span className="block text-xs text-fg-subtle">Previous chapter</span><span className="block truncate text-sm font-medium text-fg">{d.prev.title}</span></span>
             </Link>
           ) : <span />}
           {d.next ? (
-            <Link href={link(d.next)} className="flex items-center justify-end gap-3 rounded-lg border border-line bg-surface p-4 text-right transition-colors hover:border-line-strong hover:bg-hover sm:col-start-2">
+            <Link href={link(d.next)} prefetch={false} className="flex items-center justify-end gap-3 rounded-lg border border-line bg-surface p-4 text-right transition-colors hover:border-line-strong hover:bg-hover sm:col-start-2">
               <span className="min-w-0"><span className="block text-xs text-fg-subtle">Next chapter</span><span className="block truncate text-sm font-medium text-fg">{d.next.title}</span></span>
               <ChevronRight size={18} aria-hidden className="shrink-0 text-fg-subtle" />
             </Link>

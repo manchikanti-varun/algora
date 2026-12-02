@@ -29,7 +29,7 @@ export default function Page() {
                   <div className="flex items-start gap-3">
                     <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-accent-soft text-accent-fg"><BookOpen size={19} aria-hidden /></span>
                     <div className="min-w-0">
-                      <h2 className="text-lg font-semibold tracking-tight"><Link href={`/student/courses/${i.batchCourseId}`} className="hover:text-accent-fg hover:underline">{i.title}</Link></h2>
+                      <h2 className="text-lg font-semibold tracking-tight"><Link href={`/student/courses/${i.batchCourseId}`} prefetch={false} className="hover:text-accent-fg hover:underline">{i.title}</Link></h2>
                       <p className="text-sm text-fg-muted">{i.batchName} · {plural(i.chapters.length, 'chapter')}</p>
                     </div>
                   </div>
@@ -38,7 +38,7 @@ export default function Page() {
                     <ProgressBar value={i.progress.completionPct} label={`${i.title} progress`} />
                   </div>
                   <ButtonLink href={i.nextChapterId ? `/student/chapters/${i.nextChapterId}?batchCourseId=${i.batchCourseId}` : `/student/courses/${i.batchCourseId}`}
-                    variant={i.nextChapterId ? 'primary' : 'secondary'} size="sm">
+                    variant={i.nextChapterId ? 'primary' : 'secondary'} size="sm" prefetch={false}>
                     {i.nextChapterId ? 'Continue learning' : 'View course'}<ChevronRight size={15} aria-hidden />
                   </ButtonLink>
                 </div>

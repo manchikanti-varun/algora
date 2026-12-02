@@ -19,9 +19,9 @@ export function useStudentDashboard() {
   const [choice, choose] = useContextChoice();
   const { version } = useSync();
   const first = useApi<Dashboard>(`/student/dashboard${qs({ batchCourseId: choice ?? undefined, v: version })}`);
-  const retry = !!choice && !!first.error;
+  const retry = !!choice && first.error === 'Context not found';
   const fallback = useApi<Dashboard>(retry ? `/student/dashboard${qs({ v: version })}` : null);
   const src = retry ? fallback : first;
-  const reload = () => { void first.reload(); if (retry) void fallback.reload(); };
+  const reload = () => { void (retry ? fallback : first).reload(); };
   return { data: src.data, error: src.error, loading: src.loading, reload, selectedId: src.data?.selected?.batchCourseId, choose };
 }

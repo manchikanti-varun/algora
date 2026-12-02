@@ -76,7 +76,7 @@ export default function Page() {
               <ul className="divide-y divide-line">
                 {data.chapters.map((c) => (
                   <li key={c.chapterId}>
-                    <Link href={`/student/chapters/${c.chapterId}?batchCourseId=${bc}`} className="grid items-center gap-3 px-5 py-3 transition-colors hover:bg-hover sm:grid-cols-[minmax(0,1fr)_minmax(120px,0.6fr)_auto]">
+                    <Link href={`/student/chapters/${c.chapterId}?batchCourseId=${bc}`} prefetch={false} className="grid items-center gap-3 px-5 py-3 transition-colors hover:bg-hover sm:grid-cols-[minmax(0,1fr)_minmax(120px,0.6fr)_auto]">
                       <div className="flex min-w-0 items-center gap-3 text-sm">
                         <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-subtle text-accent-fg"><BookOpen size={16} aria-hidden /></span>
                         <span className="min-w-0"><span className="block break-words font-medium text-fg">{c.title}</span>

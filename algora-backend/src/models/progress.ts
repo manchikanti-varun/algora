@@ -34,7 +34,7 @@ const syncLogSchema = new Schema({
   fence: Number, // fencing token of the lease this run held
   counts: { type: Map, of: Number },
   error: String,
-  trigger: { type: String, enum: ['SCHEDULE', 'MANUAL', 'RECONCILIATION'] },
+  trigger: { type: String, enum: ['SCHEDULE', 'MANUAL', 'ADMIN', 'RECONCILIATION'] },
   provider: String,
 });
 syncLogSchema.index({ studentId: 1, startedAt: -1 });
@@ -288,7 +288,7 @@ export const EvidenceConflict = model('EvidenceConflict', conflictSchema, 'evide
  * `fence` increases on every claim, so a worker that lost its lease cannot complete or retry a job somebody else now owns.
  */
 export const SYNC_JOB_STATUSES = ['QUEUED', 'RUNNING', 'SUCCEEDED', 'FAILED', 'CANCELLED'] as const;
-export const SYNC_JOB_TRIGGERS = ['SCHEDULE', 'MANUAL', 'RECONCILIATION'] as const;
+export const SYNC_JOB_TRIGGERS = ['SCHEDULE', 'MANUAL', 'ADMIN', 'RECONCILIATION'] as const;
 export const ACTIVE_JOB_STATUSES = ['QUEUED', 'RUNNING'] as const;
 const syncJobSchema = new Schema({
   studentId: oid('User'),

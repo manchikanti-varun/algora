@@ -36,7 +36,7 @@ export default function Page() {
           <ol className="divide-y divide-line">
             {chapters.map((c, i) => (
               <li key={c.chapterId}>
-                <Link href={`/student/chapters/${c.chapterId}?batchCourseId=${batchCourseId}`} className="block px-4 py-3 transition-colors hover:bg-hover">
+                <Link href={`/student/chapters/${c.chapterId}?batchCourseId=${batchCourseId}`} prefetch={false} className="block px-4 py-3 transition-colors hover:bg-hover">
                   <div className="mb-1.5 flex items-center justify-between gap-3 text-sm">
                     <span className="flex min-w-0 gap-2"><span className="w-5 shrink-0 tabular-nums text-fg-subtle">{i + 1}.</span><span className="truncate font-medium text-fg">{c.title}</span></span>
                     <span className="shrink-0 tabular-nums text-[13px] text-fg-muted">{c.solved} / {c.total} verified</span>

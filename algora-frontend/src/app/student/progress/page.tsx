@@ -23,7 +23,7 @@ export default function Page() {
     return [...(history ?? [])].sort((a, b) => sign * (sort.key === 'title' ? name(a).localeCompare(name(b))
       : sort.key === 'first' ? time(a.firstVerifiedAt) - time(b.firstVerifiedAt) : time(a.latestObservedSolvedAt) - time(b.latestObservedSolvedAt)));
   }, [history, sort]);
-  if (dash.error || p.error) return <ErrorState message={(dash.error ?? p.error)!} retry={() => { dash.reload(); void p.reload(); }} />;
+  if (dash.error || p.error) return <ErrorState message={(dash.error ?? p.error)!} retry={() => { if (dash.error) dash.reload(); else void p.reload(); }} />;
   if (!dash.data) return <PageSkeleton />;
   const d = dash.data;
   if (!d.selected) {

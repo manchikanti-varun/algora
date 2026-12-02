@@ -43,7 +43,7 @@ export function policyForSchedule(schedule: BatchSchedule): PolicyConfig {
 
 const inFlight = new Map<string, Promise<SyncOutcome>>();
 export interface SyncOutcome { status: SyncState; message?: string; newlyVerified: number; possibleGap: boolean; retryAfterSec?: number; /** Nothing was sent upstream (budget, pause, busy). The job should be retried later without counting a failure. */ deferred?: boolean; provider?: string; failedOver?: boolean; coverage?: 'FULL' | 'REDUCED' }
-export type Trigger = 'SCHEDULE' | 'MANUAL' | 'RECONCILIATION';
+export type Trigger = 'SCHEDULE' | 'MANUAL' | 'ADMIN' | 'RECONCILIATION';
 export interface SyncOptions { /** The link the job was queued for. When it is no longer the current link nothing is requested or written. */ linkId?: string }
 /** Tests may pass providers directly; production always uses the registry. */
 type ProviderArg = SubmissionProvider | SubmissionProvider[] | null | undefined;

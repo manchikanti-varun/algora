@@ -19,6 +19,7 @@ interface ProviderView {
 }
 interface Overview {
   overall: ProviderState | 'DISABLED'; overallReason: string | null; syncEnabled: boolean; paused: boolean; activation: { basis: string; activated: boolean; reason: string | null; statement?: string | null }; lastSuccessfulSyncAt: string | null;
+  loadTestAllowed?: boolean;
   configurationIssues?: Record<string, string>;
   selectedProvider: string | null; priority: string[];
   upstream: { id: string; blocked: boolean; blockedUntil: string | null; reason: string | null; ratePerMin: number; tokensAvailable: number; utilizationPct: number;
@@ -36,6 +37,17 @@ interface Overview {
 interface Job { _id: string; trigger: string; status: string; attempts: number; enqueuedAt: string; finishedAt?: string; cancelReason?: string; result?: { error?: string; status?: string }; studentId?: { fullName: string; rollNumber: string } | null }
 interface Gap { _id: string; fullName: string; rollNumber: string; sync?: { lastGapAt?: string; lastSuccessAt?: string } }
 interface Ev { _id: string; type: string; provider?: string; toProvider?: string; kind?: string; message?: string; at: string; studentId?: { fullName: string; rollNumber: string } | null }
+interface CapacityRun {
+  id: string; status: string; maxStudents: number; durationSec: number; createdAt: string; startedAt: string | null; finishedAt: string | null;
+  stopReason: string | null; failure: string | null; cleanupCompleted: boolean;
+  metrics: {
+    requestCount: number; failureCount: number; errorRatePct: number; p50Ms: number | null; p95Ms: number | null; p99Ms: number | null;
+    throughputRps: number; peakActiveStudents: number; peakInFlightRequests: number; peakRssMb: number; eventLoopP95Ms: number | null;
+    cpuMs: number; syntheticStudentsCreated: number; syntheticStudentsDeleted: number;
+    endpointStats: Record<string, { requests: number; failures: number; p50Ms: number | null; p95Ms: number | null; p99Ms: number | null; maxMs: number | null }>;
+  };
+  samples: Array<{ atSec: number; activeStudents: number; requests: number; failures: number; intervalRps: number; p95Ms: number | null; rssMb: number }>;
+}
 
 type ProviderState = 'DISABLED' | 'AWAITING_ACTIVATION' | 'PAUSED' | 'UPSTREAM_RESTRICTED' | 'RATE_LIMITED' | 'UNAVAILABLE' | 'UNTESTED' | 'DEGRADED' | 'HEALTHY';
 /** One state per provider and overall. An untested provider is never shown as healthy. */
@@ -89,6 +101,20 @@ export default function Page() {
     <div className="space-y-6">
       <PageHeader title="Integrations" subtitle="LeetCode progress updates"
         actions={<>
+          <Button variant="secondary" loading={busy === 'sync-all'} disabled={!d.syncEnabled || d.paused} onClick={async () => {
+            if (!await confirm({
+              title: 'Queue progress updates for all eligible students?',
+              body: 'This queues one update for each active, enrolled student with a current consented LeetCode account. Existing jobs and retry backoffs are respected; updates run through the shared rate and concurrency limits.',
+              confirmLabel: 'Queue updates',
+            })) return;
+            setBusy('sync-all');
+            try {
+              const r = await api<{ eligible: number; enqueued: number; alreadyActive: number }>('/leetcode/integration/sync-all', { method: 'POST', body: {} });
+              toast.success(`Queued ${r.enqueued} of ${r.eligible} eligible students; ${r.alreadyActive} already had an active job.`);
+              await o.reload();
+            } catch (e) { toast.error(errorMessage(e)); }
+            finally { setBusy(null); }
+          }}>Sync all eligible students</Button>
           <Button variant="secondary" loading={busy === 'hc'} disabled={!d.healthCheckConfigured || !d.syncEnabled} title={!d.healthCheckConfigured ? 'Set LEETCODE_HEALTHCHECK_USERNAME to a consenting account' : undefined} onClick={healthCheck}>Run health check</Button>
           {d.paused
             ? <Button loading={busy === 'save'} onClick={() => void save({ paused: false }, 'Synchronization resumed')}>Resume synchronization</Button>
@@ -120,14 +146,113 @@ export default function Page() {
       </Grid>
       <Tabs active={u.tab} onChange={(tab) => setU({ tab })} tabs={[
         { key: 'providers', label: 'Providers' }, { key: 'jobs', label: 'Jobs' }, { key: 'gaps', label: 'Incomplete history' },
-        { key: 'errors', label: 'Errors' }, { key: 'conflicts', label: 'Conflicts' }, { key: 'limits', label: 'Limits & schedule' }]}>
+        { key: 'errors', label: 'Errors' }, { key: 'conflicts', label: 'Conflicts' }, { key: 'limits', label: 'Limits & schedule' },
+        ...(d.loadTestAllowed ? [{ key: 'capacity', label: 'Capacity test' }] : [])]}>
         {u.tab === 'providers' && <ProvidersTab d={d} busy={busy === 'save'} onMove={move} onToggle={toggle} />}
         {u.tab === 'jobs' && <JobsTab d={d} />}
         {u.tab === 'gaps' && <Gaps />}
         {u.tab === 'errors' && <Events />}
         {u.tab === 'conflicts' && <Conflicts />}
         {u.tab === 'limits' && <SettingsForm d={d} onSave={save} busy={busy === 'save'} />}
+        {u.tab === 'capacity' && d.loadTestAllowed && <CapacityTests />}
       </Tabs>
+    </div>
+  );
+}
+function CapacityTests() {
+  const data = useApi<{ runs: CapacityRun[] }>('/leetcode/integration/load-tests');
+  const toast = useToast(); const confirm = useConfirm();
+  const [busy, setBusy] = useState<string | null>(null);
+  const active = data.data?.runs.find((run) => ['PREPARING', 'RUNNING', 'STOPPING'].includes(run.status));
+  const isActive = !!active;
+  const reload = data.reload;
+  useEffect(() => {
+    if (!isActive) return;
+    const timer = setInterval(() => void reload(), 3_000);
+    return () => clearInterval(timer);
+  }, [isActive, reload]);
+
+  const start = async () => {
+    if (!await confirm({
+      title: 'Run a production capacity test?',
+      body: 'This ramps 50 → 100 → 200 → 300 temporary students over 2 minutes and sends up to 20 requests/second to this API instance. It exercises read-only student dashboard, course, chapter and leaderboard requests; it does not call LeetCode. Temporary students may briefly affect student totals. The run stops after two consecutive samples above 5% errors or 2-second p95 latency, then removes only its own test records.',
+      confirmLabel: 'Start production test',
+      danger: true,
+    })) return;
+    setBusy('start');
+    try {
+      await api('/leetcode/integration/load-tests', { method: 'POST', body: {} });
+      toast.success('Production capacity test started.');
+      await data.reload();
+    } catch (e) { toast.error(errorMessage(e)); }
+    finally { setBusy(null); }
+  };
+  const stop = async (id: string) => {
+    setBusy(`stop:${id}`);
+    try {
+      await api(`/leetcode/integration/load-tests/${id}/stop`, { method: 'POST', body: {} });
+      toast.info('Stopping the test and cleaning up its temporary data.');
+      await data.reload();
+    } catch (e) { toast.error(errorMessage(e)); }
+    finally { setBusy(null); }
+  };
+  const retryCleanup = async (id: string) => {
+    setBusy(`cleanup:${id}`);
+    try {
+      await api(`/leetcode/integration/load-tests/${id}/cleanup`, { method: 'POST', body: {} });
+      toast.success('Temporary test data cleaned up.');
+      await data.reload();
+    } catch (e) { toast.error(errorMessage(e)); }
+    finally { setBusy(null); }
+  };
+  if (data.error) return <ErrorState message={data.error} retry={data.reload} />;
+  if (!data.data) return <TableSkeleton />;
+  return (
+    <div className="space-y-4">
+      <Notice tone="warn" title="Production load test">
+        Fixed, bounded test only: up to 300 synthetic students, 2 minutes, 20 requests/second. It targets this backend instance and its database; synthetic users are removed automatically. No real student records or LeetCode requests are used.
+      </Notice>
+      <Card title="Start a test" description="A single run is allowed at a time. Results are retained here after test students are removed.">
+        <Button variant="danger" loading={busy === 'start'} disabled={!!active} onClick={() => void start()}>Start production capacity test</Button>
+      </Card>
+      {active && <Card title="Live test" description={`Run ${active.id}`}>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="text-sm text-fg-muted">{active.status} · {active.metrics.peakActiveStudents} peak active students · {active.metrics.requestCount} requests · {active.metrics.errorRatePct}% errors</p>
+          {active.status !== 'STOPPING' && <Button variant="secondary" loading={busy === `stop:${active.id}`} onClick={() => void stop(active.id)}>Stop test</Button>}
+        </div>
+        <CapacityMetrics run={active} />
+      </Card>}
+      {data.data.runs.filter((run) => run.id !== active?.id).map((run) => (
+        <Card key={run.id} title={`Capacity test · ${run.status}`} description={`${fmtDateTime(run.createdAt)} · cap ${run.maxStudents} students · ${run.durationSec}s`}>
+          <CapacityMetrics run={run} />
+          {run.failure && <Notice tone="error" title="Test or cleanup needs attention">{run.failure}</Notice>}
+          {!run.cleanupCompleted && <Button variant="danger" loading={busy === `cleanup:${run.id}`} onClick={() => void retryCleanup(run.id)}>Retry cleanup</Button>}
+        </Card>
+      ))}
+      {data.data.runs.length === 0 && <EmptyState compact title="No capacity tests yet" body="Start a bounded run to see how this production API instance performs as synthetic student traffic ramps up." />}
+    </div>
+  );
+}
+function CapacityMetrics({ run }: { run: CapacityRun }) {
+  const m = run.metrics;
+  return (
+    <div className="space-y-4">
+      <Grid cols={3}>
+        <StatCard label="Peak active students" value={m.peakActiveStudents} />
+        <StatCard label="Requests · throughput" value={m.requestCount} hint={`${m.throughputRps} req/s · ${m.errorRatePct}% errors`} tone={m.errorRatePct > 5 ? 'warn' : 'default'} />
+        <StatCard label="Latency p50 · p95 · p99" value={`${m.p50Ms ?? '—'} · ${m.p95Ms ?? '—'} · ${m.p99Ms ?? '—'} ms`} />
+        <StatCard label="Peak in-flight requests" value={m.peakInFlightRequests} />
+        <StatCard label="Peak memory · event loop p95" value={`${m.peakRssMb} MB · ${m.eventLoopP95Ms ?? '—'} ms`} />
+        <StatCard label="Process CPU time" value={`${m.cpuMs} ms`} />
+        <StatCard label="Temporary students" value={`${m.syntheticStudentsCreated} created · ${m.syntheticStudentsDeleted} deleted`} tone={run.cleanupCompleted ? 'good' : 'warn'} />
+      </Grid>
+      {Object.keys(m.endpointStats).length > 0 && <DataTable rows={Object.entries(m.endpointStats).map(([endpoint, stats]) => ({ endpoint, ...stats }))} rowKey={(x) => x.endpoint} caption="Capacity test endpoint metrics" columns={[
+        { key: 'e', header: 'Student endpoint', cell: (x) => x.endpoint },
+        { key: 'n', header: 'Requests · errors', cell: (x) => `${x.requests} · ${x.failures}` },
+        { key: 'p', header: 'p50 · p95 · p99 (ms)', cell: (x) => `${x.p50Ms ?? '—'} · ${x.p95Ms ?? '—'} · ${x.p99Ms ?? '—'}` },
+      ]} />}
+      {run.stopReason && <p className="text-xs text-fg-subtle">Stopped: {run.stopReason.replace(/_/g, ' ').toLowerCase()}</p>}
+      {run.samples.length > 0 && <p className="text-xs text-fg-subtle">Latest sample: {run.samples.at(-1)!.activeStudents} active students · {run.samples.at(-1)!.intervalRps} req/s · p95 {run.samples.at(-1)!.p95Ms ?? '—'} ms.</p>}
     </div>
   );
 }
@@ -230,7 +355,7 @@ function JobsTab({ d }: { d: Overview }) {
             <DataTable rows={j.data.items} rowKey={(x) => x._id} caption="Update jobs" empty={<EmptyState compact title={`No ${statusLabel(u.jstatus).toLowerCase()} jobs`} />} columns={[
               { key: 'w', header: 'Queued', cell: (x) => fmtDateTime(x.enqueuedAt) },
               { key: 's', header: 'Student', cell: (x) => who(x.studentId) },
-              { key: 't', header: 'Trigger', cell: (x) => <span className="font-mono text-xs text-fg-muted">{x.trigger}</span> },
+              { key: 't', header: 'Trigger', cell: (x) => <span className="text-xs text-fg-muted">{x.trigger === 'ADMIN' ? 'Super Admin bulk sync' : x.trigger}</span> },
               { key: 'a', header: 'Attempts', cell: (x) => x.attempts },
               { key: 'r', header: 'Result', cell: (x) => <span className="text-xs text-fg-muted">{x.cancelReason ?? x.result?.error ?? x.result?.status ?? ''}</span> },
             ]} />

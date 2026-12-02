@@ -101,6 +101,35 @@ export async function requestManualSync(studentId: string, now = new Date()): Pr
   return { kind: created ? 'QUEUED' : 'EXISTING', job };
 }
 
+export type AdminSyncAllResult =
+  | { kind: 'QUEUED'; eligible: number; enqueued: number; alreadyActive: number }
+  | { kind: 'UNAVAILABLE'; reason: 'DISABLED' | 'PAUSED' };
+
+/** Queue one admin-requested job for each eligible student without bypassing shared budgets or student backoff. */
+export async function requestAdminSyncAll(requestedBy: string, now = new Date()): Promise<AdminSyncAllResult> {
+  const settings = await loadSettings();
+  if (!env.LEETCODE_SYNC_ENABLED || !(await hasEligibleProvider({ ignorePause: true }))) return { kind: 'UNAVAILABLE', reason: 'DISABLED' };
+  if (settings.paused) return { kind: 'UNAVAILABLE', reason: 'PAUSED' };
+
+  const students = await eligibleStudents();
+  let enqueued = 0, alreadyActive = 0;
+  for (const { user, linkId, policies } of students) {
+    const pol = choosePolicy(policies, now);
+    const lastAttempt = user.sync?.lastAttemptAt;
+    const spacingUntil = lastAttempt ? lastAttempt.getTime() + minSpacingSec(pol) * 1000 : now.getTime();
+    const failureBackoffUntil = lastAttempt && (user.sync?.consecutiveFailures ?? 0) > 0
+      ? lastAttempt.getTime() + backoffSec(user.sync!.consecutiveFailures!, jitterFraction(String(user._id))) * 1000
+      : now.getTime();
+    const runAfter = new Date(Math.max(now.getTime(), spacingUntil, failureBackoffUntil, user.sync?.nextEligibleAt?.getTime() ?? 0));
+    const result = await enqueueSync(String(user._id), linkId, 'ADMIN', {
+      now, runAfter, dueAt: now, requestedBy,
+    });
+    if (result.created) enqueued++;
+    else alreadyActive++;
+  }
+  return { kind: 'QUEUED', eligible: students.length, enqueued, alreadyActive };
+}
+
 async function claimManualCooldown(studentId: string, now: Date, pol: PolicyConfig): Promise<{ prev: Date | null } | null> {
   const before = await User.findOneAndUpdate(
     {

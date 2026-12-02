@@ -2,15 +2,15 @@ import { Router } from 'express';
 import type { Types } from 'mongoose';
 import { z } from 'zod';
 import { env, leetcodeConfigIssues } from '../../config/env';
-import { badRequest, parse } from '../../lib/errors';
-import { pagination } from '../../lib/validate';
+import { badRequest, conflict, parse } from '../../lib/errors';
+import { objectId, pagination } from '../../lib/validate';
 import { requireAuth, requireRole } from '../../middleware/auth';
-import { EvidenceConflict, LeetcodeSyncJob, ProviderEvent, User } from '../../models';
+import { EvidenceConflict, LeetcodeSyncJob, LoadTestRun, ProviderEvent, User } from '../../models';
 import { audit } from '../audit/audit';
 import { ceilings, effectiveSources, loadSettings, rawSettings, saveSettings, settingsSchema } from './integration-settings';
 import { manualEligibility } from './sync.policy';
 import { policy } from './leetcode-sync.service';
-import { activeJob, requestManualSync } from './sync-queue';
+import { activeJob, requestAdminSyncAll, requestManualSync } from './sync-queue';
 import { DELAY_THRESHOLD_MS, displayStatus, queueMetrics } from './sync-metrics';
 import { requestStats } from './request-stats';
 import { hasEligibleProvider, providerViews, runHealthChecks, upstreamBucket } from './provider-manager';
@@ -19,6 +19,7 @@ import { accessSummary, registry, providerEnvEnabled } from './providers/provide
 import { availableTokens } from '../../lib/ratelimit';
 import { burstOf } from './provider-manager';
 import { linkView } from './links.service';
+import { beginProductionLoadTest, publicLoadTestRun, recoverInterruptedLoadTestsIfIdle, requestLoadTestStop, retryLoadTestCleanup } from '../admin/load-test.service';
 
 export const leetcodeRouter = Router();
 leetcodeRouter.use(requireAuth);
@@ -112,7 +113,7 @@ leetcodeRouter.get('/integration', admin, async (_req, res) => {
     schedule: { bootcampHours: env.LEETCODE_BOOTCAMP_HOURS, bootcampDays: env.LEETCODE_BOOTCAMP_DAYS, tzOffsetMin: env.LEETCODE_TZ_OFFSET_MIN, termStart: env.LEETCODE_BOOTCAMP_START ?? null, termEnd: env.LEETCODE_BOOTCAMP_END ?? null },
     students: { withFailures: failures, possibleGaps: gaps, reducedCoverage: reduced }, conflicts7d: conflicts,
     settings: { ...stored, sources: effectiveSources(stored), effective: { ratePerMin: settings.ratePerMin, autoIntervalMin: settings.autoIntervalMin, offHoursIntervalMin: settings.offHoursIntervalMin, studentCooldownSec: settings.studentCooldownSec, concurrency: settings.concurrency, providerRatePerMin: Object.fromEntries(registry().map((p) => [p.id, settings.providerRatePerMin(p.id)])) }, ceilings: ceilings() },
-    healthCheckConfigured: !!env.LEETCODE_HEALTHCHECK_USERNAME,
+    healthCheckConfigured: !!env.LEETCODE_HEALTHCHECK_USERNAME, loadTestAllowed: env.isProd,
   });
 });
 
@@ -149,6 +150,50 @@ leetcodeRouter.post('/integration/health-check', admin, async (req, res) => {
   const r = await runHealthChecks();
   await audit(req, 'integration.health_check', { type: 'Integration', id: 'leetcode' }, r);
   res.json(r);
+});
+
+leetcodeRouter.post('/integration/sync-all', admin, async (req, res) => {
+  const r = await requestAdminSyncAll(String(req.user!._id));
+  if (r.kind === 'UNAVAILABLE') throw conflict(r.reason === 'PAUSED' ? 'Synchronization is paused' : 'Synchronization is unavailable', r.reason);
+  await audit(req, 'integration.sync_all', { type: 'Integration', id: 'leetcode' }, r);
+  res.status(202).json(r);
+});
+
+leetcodeRouter.get('/integration/load-tests', admin, async (_req, res) => {
+  await recoverInterruptedLoadTestsIfIdle();
+  const runs = await LoadTestRun.find({}, '-synthetic').sort({ createdAt: -1 }).limit(10).lean();
+  res.json({ runs: runs.map(publicLoadTestRun) });
+});
+
+leetcodeRouter.post('/integration/load-tests', admin, async (req, res) => {
+  const run = await beginProductionLoadTest({ createdBy: String(req.user!._id), port: req.socket.localPort ?? 0 });
+  if (!run) throw conflict('Another capacity test is already running', 'LOAD_TEST_ALREADY_RUNNING');
+  try {
+    await audit(req, 'integration.capacity_test.start', { type: 'CapacityTest', id: run._id }, {
+      maxStudents: run.maxStudents, durationSec: run.durationSec, traffic: 'student-read-only',
+    });
+  } catch (error) {
+    await requestLoadTestStop(String(run._id));
+    throw error;
+  }
+  res.status(202).json({ run: publicLoadTestRun(run) });
+});
+
+leetcodeRouter.post('/integration/load-tests/:id/stop', admin, async (req, res) => {
+  const id = parse(objectId, req.params.id);
+  const run = await requestLoadTestStop(id);
+  if (!run) throw conflict('Capacity test is not running', 'LOAD_TEST_NOT_RUNNING');
+  await audit(req, 'integration.capacity_test.stop', { type: 'CapacityTest', id });
+  res.json({ run: publicLoadTestRun(run) });
+});
+
+leetcodeRouter.post('/integration/load-tests/:id/cleanup', admin, async (req, res) => {
+  const id = parse(objectId, req.params.id);
+  const result = await retryLoadTestCleanup(id);
+  if (result.kind === 'BUSY') throw conflict('A capacity test is still running', 'LOAD_TEST_ALREADY_RUNNING');
+  if (result.kind === 'NOT_FOUND') throw conflict('Capacity test not found', 'LOAD_TEST_NOT_FOUND');
+  if (result.kind === 'CLEANED') await audit(req, 'integration.capacity_test.cleanup', { type: 'CapacityTest', id });
+  res.json(result);
 });
 
 leetcodeRouter.get('/integration/events', admin, async (req, res) => {

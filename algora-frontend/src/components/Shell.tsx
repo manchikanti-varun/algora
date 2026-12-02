@@ -1,4 +1,5 @@
 'use client';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import {
   Activity, ArrowUpRight, BookOpen, Inbox, ChartNoAxesCombined, GraduationCap, History, House, LayoutDashboard, LibraryBig, LogOut, Menu as MenuIcon,
@@ -10,9 +11,16 @@ import { errorMessage } from '@/lib/api';
 import { useAuth, type Role, type SessionUser } from '@/lib/auth';
 import { cx, EmptyState, Menu, PageSkeleton, useToast, type MenuItem } from './ui';
 import { themeMenuItems, useTheme } from './ThemePicker';
-import { StudentAttendanceQrDialog } from './attendance/AttendanceQr';
 import { BrandMark } from './BrandMark';
-import { CommandPalette } from './manage/CommandPalette';
+
+const StudentAttendanceQrDialog = dynamic(
+  () => import('./attendance/AttendanceQr').then((module) => module.StudentAttendanceQrDialog),
+  { ssr: false, loading: () => <div role="status" className="fixed inset-0 z-50 grid place-items-center bg-black/30 text-sm text-white">Loading attendance QR…</div> },
+);
+const CommandPalette = dynamic(
+  () => import('./manage/CommandPalette').then((module) => module.CommandPalette),
+  { ssr: false, loading: () => <div role="status" className="fixed inset-0 z-50 grid place-items-center bg-black/30 text-sm text-white">Loading search…</div> },
+);
 
 export interface NavItem { href: string; label: string; icon: LucideIcon; roles?: Role[]; match?: string[] }
 export interface NavSection { section: string; items: NavItem[] }
@@ -35,7 +43,7 @@ const initials = (name: string) => name.split(/\s+/).filter(Boolean).slice(0, 2)
 const roleLabel = (u: SessionUser) => (u.role === 'SUPER_ADMIN' ? 'Super Admin' : u.role === 'TRAINER' ? 'Trainer' : 'Student');
 
 const Logo = ({ href, collapsed }: { href: string; collapsed?: boolean }) => (
-  <Link href={href} aria-label="Algora home" className="flex items-center gap-2 font-semibold tracking-tight text-fg">
+  <Link href={href} prefetch={false} aria-label="Algora home" className="flex items-center gap-2 font-semibold tracking-tight text-fg">
     <BrandMark />
     <span className={cx('text-base', collapsed && 'lg:sr-only')}>Algora</span>
   </Link>
@@ -206,7 +214,7 @@ export function StudentShell({ children, aside }: { children: ReactNode; aside?:
           <nav aria-label="Main" className="hidden items-center gap-1 lg:flex">
             {STUDENT_NAV.map((n) => {
               const on = isActive(path, n, home);
-              return <Link key={n.href} href={n.href} aria-current={on ? 'page' : undefined}
+              return <Link key={n.href} href={n.href} prefetch={false} aria-current={on ? 'page' : undefined}
                 className={cx('flex h-9 items-center gap-2 rounded-lg px-2.5 text-[13px] transition-colors', on ? 'bg-accent-soft font-semibold text-accent-fg' : 'text-fg-muted hover:bg-hover hover:text-fg')}>
                 <n.icon size={15} aria-hidden />{n.label}</Link>;
             })}
@@ -222,7 +230,7 @@ export function StudentShell({ children, aside }: { children: ReactNode; aside?:
           </div>
         </div>
       </header>
-      <StudentAttendanceQrDialog open={qrOpen} onClose={() => setQrOpen(false)} />
+      {qrOpen && <StudentAttendanceQrDialog open onClose={() => setQrOpen(false)} />}
       <main id="main" className="mx-auto max-w-[1440px] px-4 pb-28 pt-6 sm:px-6 lg:px-8 lg:pb-10 md:pt-8">
         <Suspense fallback={<PageSkeleton />}>{children}</Suspense>
       </main>
@@ -231,7 +239,7 @@ export function StudentShell({ children, aside }: { children: ReactNode; aside?:
         <ul className="grid grid-cols-5">
           {STUDENT_NAV.map((n) => {
             const on = isActive(path, n, home);
-            return <li key={n.href}><Link href={n.href} aria-current={on ? 'page' : undefined}
+            return <li key={n.href}><Link href={n.href} prefetch={false} aria-current={on ? 'page' : undefined}
               className={cx('flex h-14 flex-col items-center justify-center gap-0.5 text-[11px] font-medium', on ? 'text-accent-fg' : 'text-fg-muted')}>
               <span className={cx("rounded-lg px-3 py-1", on && "bg-accent-soft")}><n.icon size={18} aria-hidden /></span>{n.label}</Link></li>;
           })}

@@ -5,7 +5,7 @@ import { env } from '../src/config/env';
 import { AuditLog, Batch, Enrollment, LeetcodeLink, LeetcodeSyncJob, RateBucket, SolveEvidence, User } from '../src/models';
 import { linkAccount, revokeLinks } from '../src/modules/leetcode/links.service';
 import { syncStudent } from '../src/modules/leetcode/leetcode-sync.service';
-import { claimNextJob, cancelStaleJobs, completeJob, drainOnce, enqueueSync, recoverExpiredJobs, requestManualSync, schedulerTick } from '../src/modules/leetcode/sync-queue';
+import { claimNextJob, cancelStaleJobs, completeJob, drainOnce, enqueueSync, recoverExpiredJobs, requestAdminSyncAll, requestManualSync, schedulerTick } from '../src/modules/leetcode/sync-queue';
 import { requestStats } from '../src/modules/leetcode/request-stats';
 import { MockProvider } from '../src/modules/leetcode/providers/mock.provider';
 import { setProviderForTests } from '../src/modules/leetcode/providers/provider.registry';
@@ -186,6 +186,36 @@ describe('manual synchronization', () => {
   });
 });
 
+describe('admin bulk synchronization', () => {
+  it('queues eligible students once, skips active jobs, and respects retry backoff', async () => {
+    const b = await batch();
+    const active = await student('active', true, b);
+    const due = await student('due', true, b);
+    const noLink = await student('nolink', false, b);
+    const now = MON('10:00');
+    await login(tok('sub-admin', 'admin@example.com', 'Admin'));
+    const admin = (await User.findOne({ email: 'admin@example.com' }))!;
+    await enqueueSync(active.id, active.link!._id, 'MANUAL', { now });
+    const retryAt = new Date(now.getTime() + 60_000);
+    await User.updateOne({ _id: due.u._id }, { $set: { 'sync.lastAttemptAt': new Date(now.getTime() - 10 * 60_000), 'sync.nextEligibleAt': retryAt } });
+
+    const result = await requestAdminSyncAll(String(admin._id), now);
+    expect(result).toEqual({ kind: 'QUEUED', eligible: 2, enqueued: 1, alreadyActive: 1 });
+    if (result.kind !== 'QUEUED') throw new Error('Expected admin sync to queue');
+    expect(mock.calls).toBe(0);
+    const jobs = await LeetcodeSyncJob.find().sort({ studentId: 1 }).lean();
+    expect(jobs).toHaveLength(2);
+    expect(jobs.find((j) => String(j.studentId) === active.id)).toMatchObject({ trigger: 'MANUAL' });
+    expect(jobs.find((j) => String(j.studentId) === due.id)).toMatchObject({
+      trigger: 'ADMIN', requestedBy: admin._id, runAfter: retryAt, dueAt: now,
+    });
+    expect(jobs.some((j) => String(j.studentId) === noLink.id)).toBe(false);
+    const repeated = await requestAdminSyncAll(String(admin._id), now);
+    expect(repeated.kind).toBe('QUEUED');
+    if (repeated.kind === 'QUEUED') expect(repeated.alreadyActive).toBe(2);
+  });
+});
+
 describe('shared request budget and fairness', () => {
   it('never executes more upstream requests than the budget allows; the rest wait queued (no growth, no failures)', async () => {
     (env as any).LEETCODE_GLOBAL_RATE_PER_MIN = 10; // burst = 2
@@ -353,5 +383,20 @@ describe('HTTP access control and dashboards', () => {
     expect((await admin.call('get', '/leetcode/integration/jobs?status=FAILED')).status).toBe(200);
     expect((await admin.call('get', '/leetcode/integration/gaps')).status).toBe(200);
     expect((await requestStats()).today).toBeGreaterThanOrEqual(1);
+  });
+  it('bulk sync is Super Admin-only, queues eligible students and records an audit event', async () => {
+    const b = await batch();
+    const s = await student('bulk', true, b);
+    await student('unlinked-bulk', false, b);
+    const admin = await login(tok('sub-admin', 'admin@example.com', 'Admin'));
+    const r = await admin.call('post', '/leetcode/integration/sync-all', {});
+    expect(r.status).toBe(202);
+    expect(r.body).toMatchObject({ kind: 'QUEUED', eligible: 1, enqueued: 1, alreadyActive: 0 });
+    expect(mock.calls).toBe(0);
+    expect(await LeetcodeSyncJob.findOne({ studentId: s.u._id }).lean()).toMatchObject({ trigger: 'ADMIN' });
+    expect(await AuditLog.countDocuments({ action: 'integration.sync_all' })).toBe(1);
+
+    const studentSession = await login(tok('s-bulk', 'bulk@x.com', 'bulk'));
+    expect((await studentSession.call('post', '/leetcode/integration/sync-all', {})).status).toBe(403);
   });
 });
