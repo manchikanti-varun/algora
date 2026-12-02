@@ -50,7 +50,10 @@ interface CapacityRun {
 }
 interface SystemHealth {
   checkedAt: string;
-  database: { state: string; pingMs: number | null; pingError: string | null; maxPoolSize: number | null };
+  database: {
+    state: string; pingMs: number | null; pingError: string | null; maxPoolSize: number | null;
+    pool: { windowSec: number; checkoutCount: number; failedCheckoutCount: number; p50WaitMs: number | null; p95WaitMs: number | null; maxWaitMs: number | null };
+  };
   process: { uptimeSec: number; rssMb: number; heapUsedMb: number; heapTotalMb: number };
 }
 
@@ -193,11 +196,13 @@ function SystemHealthTab() {
         <StatCard label="MongoDB connection" value={health.database.state} tone={databaseTone} />
         <StatCard label="MongoDB ping" value={health.database.pingMs === null ? '—' : `${health.database.pingMs} ms`} />
         <StatCard label="Configured MongoDB pool" value={health.database.maxPoolSize ?? '—'} hint="Maximum connections configured for this backend process; not current usage." />
+        <StatCard label="Pool checkout wait p50 · p95" value={`${health.database.pool.p50WaitMs ?? '—'} · ${health.database.pool.p95WaitMs ?? '—'} ms`} hint={`${health.database.pool.checkoutCount} checkouts in the last ${health.database.pool.windowSec / 60} min`} />
+        <StatCard label="Pool checkout failures" value={health.database.pool.failedCheckoutCount} hint={`Max wait: ${health.database.pool.maxWaitMs === null ? '—' : `${health.database.pool.maxWaitMs} ms`}`} tone={health.database.pool.failedCheckoutCount ? 'warn' : 'default'} />
         <StatCard label="Backend memory · RSS" value={`${health.process.rssMb} MB`} />
         <StatCard label="Heap used · total" value={`${health.process.heapUsedMb} · ${health.process.heapTotalMb} MB`} />
         <StatCard label="Backend uptime" value={uptime} />
       </Grid>
-      <p className="text-xs text-fg-subtle">Checked {fmtDateTime(health.checkedAt)}. Ping is a lightweight MongoDB command, not a query benchmark.</p>
+      <p className="text-xs text-fg-subtle">Checked {fmtDateTime(health.checkedAt)}. Pool wait is the driver’s time waiting to acquire a connection over the last five minutes; ping is not a query benchmark.</p>
     </div>
   );
 }

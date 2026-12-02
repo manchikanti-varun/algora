@@ -62,6 +62,12 @@ describe('production capacity test', () => {
     expect(health.status).toBe(200);
     expect(health.body.database).toMatchObject({ state: 'CONNECTED', pingError: null });
     expect(health.body.database.pingMs).toEqual(expect.any(Number));
+    expect(health.body.database.pool).toMatchObject({
+      windowSec: 300,
+      checkoutCount: expect.any(Number),
+      failedCheckoutCount: expect.any(Number),
+    });
+    expect(health.body.database.pool.p95WaitMs).toEqual(expect.any(Number));
     expect(health.body.process.rssMb).toEqual(expect.any(Number));
 
     await User.create({

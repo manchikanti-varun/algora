@@ -1,6 +1,7 @@
 import { performance } from 'node:perf_hooks';
 import mongoose from 'mongoose';
 import { log } from '../../lib/logger';
+import { mongoPoolMetrics, observeMongoPool } from '../../lib/mongo-pool-metrics';
 
 const connectionStates: Record<number, string> = {
   0: 'DISCONNECTED',
@@ -18,6 +19,7 @@ export async function systemHealth() {
   let pingError: string | null = null;
 
   if (connection.readyState === 1 && connection.db) {
+    observeMongoPool(connection.getClient());
     const started = performance.now();
     try {
       await connection.db.admin().ping();
@@ -36,6 +38,7 @@ export async function systemHealth() {
       pingMs,
       pingError,
       maxPoolSize: client?.options.maxPoolSize ?? null,
+      pool: mongoPoolMetrics(),
     },
     process: {
       uptimeSec: Math.round(process.uptime()),
