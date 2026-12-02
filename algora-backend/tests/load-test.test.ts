@@ -28,6 +28,22 @@ async function waitForTerminalStatus(runId: string) {
 }
 
 describe('production capacity test', () => {
+  it('exposes app-side system health only to Super Admins', async () => {
+    const adminLogin = await login(tok('system-health-admin', env.SUPER_ADMIN_EMAIL, 'Admin'));
+    const health = await adminLogin.call('get', '/leetcode/integration/system-health');
+    expect(health.status).toBe(200);
+    expect(health.body.database).toMatchObject({ state: 'CONNECTED', pingError: null });
+    expect(health.body.database.pingMs).toEqual(expect.any(Number));
+    expect(health.body.process.rssMb).toEqual(expect.any(Number));
+
+    await User.create({
+      googleSub: 'system-health-student', email: 'system-health@example.com', role: 'STUDENT',
+      fullName: 'System Health Student', rollNumber: 'R000000002',
+    });
+    const studentLogin = await login(tok('system-health-student', 'system-health@example.com', 'Student'));
+    expect((await studentLogin.call('get', '/leetcode/integration/system-health')).status).toBe(403);
+  });
+
   it('sends bounded student traffic, retains metrics, and removes only its synthetic records', async () => {
     const adminLogin = await login(tok('capacity-admin', env.SUPER_ADMIN_EMAIL, 'Admin'));
     expect(adminLogin.res.status).toBe(200);

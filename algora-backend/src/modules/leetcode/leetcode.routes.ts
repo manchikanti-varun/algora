@@ -20,6 +20,7 @@ import { availableTokens } from '../../lib/ratelimit';
 import { burstOf } from './provider-manager';
 import { linkView } from './links.service';
 import { beginProductionLoadTest, publicLoadTestRun, recoverInterruptedLoadTestsIfIdle, requestLoadTestStop, retryLoadTestCleanup } from '../admin/load-test.service';
+import { systemHealth } from '../admin/system-health.service';
 
 export const leetcodeRouter = Router();
 leetcodeRouter.use(requireAuth);
@@ -121,6 +122,10 @@ leetcodeRouter.get('/integration', admin, async (_req, res) => {
     settings: { ...stored, sources: effectiveSources(stored), effective: { ratePerMin: settings.ratePerMin, autoIntervalMin: settings.autoIntervalMin, offHoursIntervalMin: settings.offHoursIntervalMin, studentCooldownSec: settings.studentCooldownSec, concurrency: settings.concurrency, providerRatePerMin: Object.fromEntries(registry().map((p) => [p.id, settings.providerRatePerMin(p.id)])) }, ceilings: ceilings() },
     healthCheckConfigured: !!env.LEETCODE_HEALTHCHECK_USERNAME, loadTestAllowed: env.isProd,
   });
+});
+
+leetcodeRouter.get('/integration/system-health', admin, async (_req, res) => {
+  res.json(await systemHealth());
 });
 
 /** Update runtime controls. Bounded by the environment: cannot enable/authorise providers or exceed rate ceilings. */

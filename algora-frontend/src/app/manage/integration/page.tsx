@@ -48,6 +48,11 @@ interface CapacityRun {
   };
   samples: Array<{ atSec: number; activeStudents: number; requests: number; failures: number; intervalRps: number; p95Ms: number | null; rssMb: number }>;
 }
+interface SystemHealth {
+  checkedAt: string;
+  database: { state: string; pingMs: number | null; pingError: string | null; maxPoolSize: number | null };
+  process: { uptimeSec: number; rssMb: number; heapUsedMb: number; heapTotalMb: number };
+}
 
 type ProviderState = 'DISABLED' | 'AWAITING_ACTIVATION' | 'PAUSED' | 'UPSTREAM_RESTRICTED' | 'RATE_LIMITED' | 'UNAVAILABLE' | 'UNTESTED' | 'DEGRADED' | 'HEALTHY';
 /** One state per provider and overall. An untested provider is never shown as healthy. */
@@ -147,6 +152,7 @@ export default function Page() {
       <Tabs active={u.tab} onChange={(tab) => setU({ tab })} tabs={[
         { key: 'providers', label: 'Providers' }, { key: 'jobs', label: 'Jobs' }, { key: 'gaps', label: 'Incomplete history' },
         { key: 'errors', label: 'Errors' }, { key: 'conflicts', label: 'Conflicts' }, { key: 'limits', label: 'Limits & schedule' },
+        { key: 'system', label: 'System health' },
         ...(d.loadTestAllowed ? [{ key: 'capacity', label: 'Capacity test' }] : [])]}>
         {u.tab === 'providers' && <ProvidersTab d={d} busy={busy === 'save'} onMove={move} onToggle={toggle} />}
         {u.tab === 'jobs' && <JobsTab d={d} />}
@@ -154,8 +160,39 @@ export default function Page() {
         {u.tab === 'errors' && <Events />}
         {u.tab === 'conflicts' && <Conflicts />}
         {u.tab === 'limits' && <SettingsForm d={d} onSave={save} busy={busy === 'save'} />}
+        {u.tab === 'system' && <SystemHealthTab />}
         {u.tab === 'capacity' && d.loadTestAllowed && <CapacityTests />}
       </Tabs>
+    </div>
+  );
+}
+function SystemHealthTab() {
+  const data = useApi<SystemHealth>('/leetcode/integration/system-health');
+  if (data.error) return <ErrorState message={data.error} retry={data.reload} />;
+  if (!data.data) return <TableSkeleton />;
+  const health = data.data;
+  const databaseTone = health.database.state === 'CONNECTED' && !health.database.pingError ? 'good' : 'bad';
+  const uptime = health.process.uptimeSec >= 86_400
+    ? `${Math.floor(health.process.uptimeSec / 86_400)}d ${Math.floor(health.process.uptimeSec % 86_400 / 3600)}h`
+    : `${Math.floor(health.process.uptimeSec / 3600)}h ${Math.floor(health.process.uptimeSec % 3600 / 60)}m`;
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <Notice tone="info" title="App-side diagnostics" className="flex-1">
+          MongoDB ping and backend process metrics only. Atlas CPU, storage and live connection usage are available in MongoDB Atlas Metrics.
+        </Notice>
+        <Button variant="secondary" loading={data.loading} onClick={() => void data.reload()}>Refresh</Button>
+      </div>
+      {health.database.pingError && <Notice tone="error" title="MongoDB ping failed">{health.database.pingError}</Notice>}
+      <Grid cols={3}>
+        <StatCard label="MongoDB connection" value={health.database.state} tone={databaseTone} />
+        <StatCard label="MongoDB ping" value={health.database.pingMs === null ? '—' : `${health.database.pingMs} ms`} />
+        <StatCard label="Configured MongoDB pool" value={health.database.maxPoolSize ?? '—'} hint="Maximum connections configured for this backend process; not current usage." />
+        <StatCard label="Backend memory · RSS" value={`${health.process.rssMb} MB`} />
+        <StatCard label="Heap used · total" value={`${health.process.heapUsedMb} · ${health.process.heapTotalMb} MB`} />
+        <StatCard label="Backend uptime" value={uptime} />
+      </Grid>
+      <p className="text-xs text-fg-subtle">Checked {fmtDateTime(health.checkedAt)}. Ping is a lightweight MongoDB command, not a query benchmark.</p>
     </div>
   );
 }
