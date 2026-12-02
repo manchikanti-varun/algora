@@ -7,21 +7,29 @@ import { batchBoard, batchCourseBoard, cachedBoard, scopeProblems, scoreStudents
 import { getScoring } from './scoring';
 
 export async function buildDashboard(studentId: Types.ObjectId, batchCourseId?: string) {
-  const ctxs = await studentContexts(studentId);
+  const [ctxs, user, link] = await Promise.all([
+    studentContexts(studentId),
+    User.findById(studentId, 'sync leetcodeUsername').lean(),
+    linkView(studentId),
+  ]);
   const contexts = ctxs.map((c) => ({ batchCourseId: String(c.bc._id), batchId: String(c.bc.batchId), batchName: c.batchName, courseId: String(c.course._id), courseTitle: c.course.title }));
   const ctx = ctxs.find((c) => String(c.bc._id) === batchCourseId) ?? (batchCourseId ? null : ctxs[0]);
-  const user = await User.findById(studentId, 'sync leetcodeUsername').lean();
-  const link = await linkView(studentId);
   const sync = {
     status: user?.sync?.status ?? 'IDLE', lastSuccessAt: user?.sync?.lastSuccessAt ?? null, possibleGap: !!user?.sync?.possibleGap, hasUsername: !!user?.leetcodeUsername, link,
     note: 'Problems are verified from accepted LeetCode submissions seen by Algora. A problem that is not shown as solved may still have been solved: it is simply not verified.',
   };
   if (!ctx) return { contexts, selected: null, sync, summary: null, chapters: [], difficulty: null };
 
-  const content = await visibleContent(ctx.bc._id, ctx.bc.courseId);
+  const [content, scoring] = await Promise.all([
+    visibleContent(ctx.bc._id, ctx.bc.courseId),
+    getScoring(),
+  ]);
   const scope = scopeProblems([content]);
-  const scoring = await getScoring();
-  const score = (await scoreStudents([studentId], scope, scoring)).get(String(studentId))!;
+  const [scores, bcBoard] = await Promise.all([
+    scoreStudents([studentId], scope, scoring),
+    cachedBoard(`bc:${ctx.bc._id}`, () => batchCourseBoard(String(ctx.bc._id))),
+  ]);
+  const score = scores.get(String(studentId))!;
   const total = { EASY: 0, MEDIUM: 0, HARD: 0 };
   for (const p of scope.values()) total[p.difficulty]++;
 
@@ -35,7 +43,6 @@ export async function buildDashboard(studentId: Types.ObjectId, batchCourseId?: 
       problems: c.problems.map((p) => ({ ...p, verified: score.solved.has(p.slug) })),
     };
   });
-  const bcBoard = await cachedBoard(`bc:${ctx.bc._id}`, () => batchCourseBoard(String(ctx.bc._id)));
   // Unranked until at least one problem is verified: a rank with zero verified evidence would misrepresent standing.
   const rankIn = (b: { rows: { studentId: string; rank: number; points: number }[] } | null) => { const r = b?.rows.find((x) => x.studentId === String(studentId)); return r && r.points > 0 ? r.rank : null; };
   return {

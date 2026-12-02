@@ -105,8 +105,13 @@ studentRouter.get('/dashboard', async (req, res) => {
   const uid = req.user!._id;
   // Throttled activity marker used by the sync scheduler. Does not trigger a sync.
   const last = req.user!.sync?.lastActiveAt;
-  if (!last || Date.now() - last.getTime() > 5 * 60_000) await User.updateOne({ _id: uid }, { $set: { 'sync.lastActiveAt': new Date() } });
-  const [d, previousPractice] = await Promise.all([buildDashboard(uid, batchCourseId), practice(req.user!)]);
+  const [d, previousPractice] = await Promise.all([
+    buildDashboard(uid, batchCourseId),
+    practice(req.user!),
+    !last || Date.now() - last.getTime() > 5 * 60_000
+      ? User.updateOne({ _id: uid }, { $set: { 'sync.lastActiveAt': new Date() } })
+      : Promise.resolve(),
+  ]);
   if (batchCourseId && !d.selected) throw notFound('Context not found');
   res.json({ ...d, previousPractice });
 });
