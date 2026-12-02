@@ -19,12 +19,15 @@ export async function visibleContent(
     measureRequestPart(timings, `${timingPrefix}.access`, async () =>
       BatchChapterAccess.find({ batchCourseId, isVisible: true }, 'chapterId').lean()),
     measureRequestPart(timings, `${timingPrefix}.chapters`, async () =>
-      Chapter.find({ courseId, status: 'ACTIVE' }).sort({ order: 1 }).lean()),
+      Chapter.find({ courseId, status: 'ACTIVE' }, '_id title order').sort({ order: 1 }).lean()),
   ]);
   const visibleIds = new Set(vis.map((v) => String(v.chapterId)));
   const chapters = courseChapters.filter((chapter) => visibleIds.has(String(chapter._id)));
   const problems = await measureRequestPart(timings, `${timingPrefix}.problems`, async () =>
-    Problem.find({ chapterId: { $in: chapters.map((c) => c._id) }, status: 'ACTIVE' }).sort({ order: 1 }).lean());
+    Problem.find(
+      { chapterId: { $in: chapters.map((c) => c._id) }, status: 'ACTIVE' },
+      'chapterId slug difficulty title url order',
+    ).sort({ order: 1 }).lean());
   const byChapter = new Map<string, Map<string, ScopeProblem>>();
   for (const p of problems) {
     const chapterId = String(p.chapterId);
