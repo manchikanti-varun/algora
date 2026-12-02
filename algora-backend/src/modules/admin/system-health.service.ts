@@ -1,6 +1,7 @@
 import { performance } from 'node:perf_hooks';
 import mongoose from 'mongoose';
 import { log } from '../../lib/logger';
+import { mongoCommandMetrics, observeMongoCommands } from '../../lib/mongo-command-metrics';
 import { mongoPoolMetrics, observeMongoPool } from '../../lib/mongo-pool-metrics';
 
 const connectionStates: Record<number, string> = {
@@ -19,7 +20,9 @@ export async function systemHealth() {
   let pingError: string | null = null;
 
   if (connection.readyState === 1 && connection.db) {
-    observeMongoPool(connection.getClient());
+    const client = connection.getClient();
+    observeMongoPool(client);
+    observeMongoCommands(client);
     const started = performance.now();
     try {
       await connection.db.admin().ping();
@@ -39,6 +42,7 @@ export async function systemHealth() {
       pingError,
       maxPoolSize: client?.options.maxPoolSize ?? null,
       pool: mongoPoolMetrics(),
+      commands: mongoCommandMetrics(),
     },
     process: {
       uptimeSec: Math.round(process.uptime()),

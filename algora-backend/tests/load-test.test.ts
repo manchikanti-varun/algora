@@ -68,6 +68,9 @@ describe('production capacity test', () => {
       failedCheckoutCount: expect.any(Number),
     });
     expect(health.body.database.pool.p95WaitMs).toEqual(expect.any(Number));
+    expect(health.body.database.commands.operations).toEqual(expect.arrayContaining([
+      expect.objectContaining({ operation: 'ping', count: expect.any(Number), p95Ms: expect.any(Number) }),
+    ]));
     expect(health.body.process.rssMb).toEqual(expect.any(Number));
 
     await User.create({

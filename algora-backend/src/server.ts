@@ -1,6 +1,7 @@
 import mongoose from 'mongoose';
 import { createApp, readiness } from './app';
 import { log } from './lib/logger';
+import { observeMongoCommands } from './lib/mongo-command-metrics';
 import { observeMongoPool } from './lib/mongo-pool-metrics';
 import { env } from './config/env';
 import { initializeLeetcodeIntegration } from './modules/leetcode/integration-startup';
@@ -13,8 +14,10 @@ process.on('unhandledRejection', (reason) => { log.error('unhandled promise reje
 process.on('uncaughtException', (err) => { log.error('uncaught exception, exiting', { error: err }); process.exit(1); });
 
 async function main() {
-  await mongoose.connect(env.MONGODB_URI, { maxPoolSize: 20, serverSelectionTimeoutMS: 10_000 });
-  observeMongoPool(mongoose.connection.getClient());
+  await mongoose.connect(env.MONGODB_URI, { maxPoolSize: 20, serverSelectionTimeoutMS: 10_000, monitorCommands: true });
+  const mongoClient = mongoose.connection.getClient();
+  observeMongoPool(mongoClient);
+  observeMongoCommands(mongoClient);
   mongoose.connection.on('disconnected', () => log.warn('mongo disconnected'));
   mongoose.connection.on('reconnected', () => log.warn('mongo reconnected'));
   mongoose.connection.on('error', (e) => log.error('mongo error', { error: e }));

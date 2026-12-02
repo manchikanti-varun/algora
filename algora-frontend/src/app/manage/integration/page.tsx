@@ -53,6 +53,7 @@ interface SystemHealth {
   database: {
     state: string; pingMs: number | null; pingError: string | null; maxPoolSize: number | null;
     pool: { windowSec: number; checkoutCount: number; failedCheckoutCount: number; p50WaitMs: number | null; p95WaitMs: number | null; maxWaitMs: number | null };
+    commands: { windowSec: number; operations: Array<{ operation: string; count: number; failedCount: number; p50Ms: number; p95Ms: number; maxMs: number }> };
   };
   process: { uptimeSec: number; rssMb: number; heapUsedMb: number; heapTotalMb: number };
 }
@@ -202,7 +203,29 @@ function SystemHealthTab() {
         <StatCard label="Heap used · total" value={`${health.process.heapUsedMb} · ${health.process.heapTotalMb} MB`} />
         <StatCard label="Backend uptime" value={uptime} />
       </Grid>
-      <p className="text-xs text-fg-subtle">Checked {fmtDateTime(health.checkedAt)}. Pool wait is the driver’s time waiting to acquire a connection over the last five minutes; ping is not a query benchmark.</p>
+      <section className="rounded-lg border border-line bg-surface p-4">
+        <h3 className="text-sm font-semibold">MongoDB command timings · last {health.database.commands.windowSec / 60} min</h3>
+        {health.database.commands.operations.length
+          ? <div className="mt-3 overflow-x-auto">
+            <table className="w-full text-left text-sm">
+              <thead><tr className="border-b border-line text-xs text-fg-muted">
+                <th className="py-2 pr-3 font-medium">Operation</th><th className="py-2 pr-3 font-medium">Count</th>
+                <th className="py-2 pr-3 font-medium">p50</th><th className="py-2 pr-3 font-medium">p95</th>
+                <th className="py-2 pr-3 font-medium">Max</th><th className="py-2 font-medium">Failures</th>
+              </tr></thead>
+              <tbody>{health.database.commands.operations.map((operation) => <tr key={operation.operation} className="border-b border-line last:border-0">
+                <td className="py-2 pr-3 font-mono text-xs">{operation.operation}</td>
+                <td className="py-2 pr-3 tabular-nums">{operation.count}</td>
+                <td className="py-2 pr-3 tabular-nums">{operation.p50Ms} ms</td>
+                <td className="py-2 pr-3 tabular-nums">{operation.p95Ms} ms</td>
+                <td className="py-2 pr-3 tabular-nums">{operation.maxMs} ms</td>
+                <td className="py-2 tabular-nums">{operation.failedCount}</td>
+              </tr>)}</tbody>
+            </table>
+          </div>
+          : <p className="mt-2 text-sm text-fg-muted">No MongoDB command samples in this window yet.</p>}
+      </section>
+      <p className="text-xs text-fg-subtle">Checked {fmtDateTime(health.checkedAt)}. Pool wait measures connection acquisition; command timing measures the database round trip after checkout. Query contents are not collected.</p>
     </div>
   );
 }

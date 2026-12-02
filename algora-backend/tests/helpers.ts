@@ -22,7 +22,7 @@ let mongod: MongoMemoryReplSet;
 export async function startDb() {
   // Replica set: transactions (fenced writes) need it and so does Atlas.
   mongod = await MongoMemoryReplSet.create({ replSet: { count: 1 } });
-  await mongoose.connect(mongod.getUri());
+  await mongoose.connect(mongod.getUri(), { monitorCommands: true });
   await syncAllIndexes();
 }
 export async function stopDb() {
