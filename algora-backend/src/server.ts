@@ -14,7 +14,12 @@ process.on('unhandledRejection', (reason) => { log.error('unhandled promise reje
 process.on('uncaughtException', (err) => { log.error('uncaught exception, exiting', { error: err }); process.exit(1); });
 
 async function main() {
-  await mongoose.connect(env.MONGODB_URI, { maxPoolSize: 20, serverSelectionTimeoutMS: 10_000, monitorCommands: true });
+  // Atlas is in Mumbai and the API in Singapore, so a new TLS + SCRAM connection costs roughly 0.8-0.9 s. The driver defaults
+  // (minPoolSize 0, maxConnecting 2) made bursts of parallel queries queue behind slow connection set-up. Keep a warm floor
+  // and let the pool grow faster; the 20-connection ceiling per replica is unchanged.
+  await mongoose.connect(env.MONGODB_URI, {
+    maxPoolSize: 20, minPoolSize: 10, maxConnecting: 6, serverSelectionTimeoutMS: 10_000, monitorCommands: true,
+  });
   const mongoClient = mongoose.connection.getClient();
   observeMongoPool(mongoClient);
   observeMongoCommands(mongoClient);
