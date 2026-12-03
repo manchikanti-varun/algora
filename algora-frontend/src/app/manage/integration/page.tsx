@@ -290,7 +290,7 @@ function CapacityTests() {
   return (
     <div className="space-y-4">
       <Notice tone="warn" title="Capacity test">
-        Read-only student browsing only, capped at 20 requests/second. The 2-second p95 and 5% error-rate checks are safety cutoffs, not an agreed latency SLA. External mode is available only with LeetCode sync disabled and this service's public URL configured.
+        Read-only student browsing only, capped at 20 requests/second. The 2-second p95 and 5% error-rate checks are safety cutoffs, not an agreed latency SLA. External mode is available only with LeetCode sync disabled and the public URL of this service configured.
       </Notice>
       <Card title="Start a test" description="A single run is allowed at a time. Results are retained here after test students are removed.">
         <div className="mb-4 grid gap-3 sm:grid-cols-3">
