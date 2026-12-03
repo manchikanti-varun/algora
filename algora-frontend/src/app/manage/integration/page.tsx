@@ -45,6 +45,7 @@ interface CapacityRun {
     requestCount: number; failureCount: number; timeoutCount?: number; errorRatePct: number; p50Ms: number | null; p95Ms: number | null; p99Ms: number | null;
     throughputRps: number; peakActiveStudents: number; fullConcurrencyReached?: boolean; fullConcurrencyHoldSec?: number;
     peakInFlightRequests: number; peakRssMb: number; eventLoopP95Ms: number | null; replicaRequestCounts?: Record<string, number>;
+    rateCapLimitRps?: number; rateCapWaitP95Ms?: number | null; rateCapWaitMaxMs?: number | null; rateCapWaitTotalSec?: number; rateCapDelayedRequests?: number;
     cpuMs: number; syntheticStudentsCreated: number; syntheticStudentsDeleted: number;
     endpointStats: Record<string, { requests: number; failures: number; timeouts: number; p50Ms: number | null; p95Ms: number | null; p99Ms: number | null; maxMs: number | null }>;
   };
@@ -334,6 +335,7 @@ function CapacityMetrics({ run }: { run: CapacityRun }) {
         <StatCard label="Peak in-flight requests" value={m.peakInFlightRequests} />
         <StatCard label="Peak memory · event loop p95" value={`${m.peakRssMb} MB · ${m.eventLoopP95Ms ?? '—'} ms`} />
         <StatCard label="Process CPU time" value={`${m.cpuMs} ms`} />
+        <StatCard label="Rate-cap wait p95 · max" value={`${m.rateCapWaitP95Ms ?? '—'} · ${m.rateCapWaitMaxMs ?? '—'} ms`} hint={`${m.rateCapDelayedRequests ?? 0} requests delayed over 100 ms by the ${m.rateCapLimitRps ?? 20} req/s cap · ${m.rateCapWaitTotalSec ?? 0}s total`} tone={(m.rateCapWaitP95Ms ?? 0) > 100 ? 'warn' : 'default'} />
         <StatCard label="Temporary students" value={`${m.syntheticStudentsCreated} created · ${m.syntheticStudentsDeleted} deleted`} tone={run.cleanupCompleted ? 'good' : 'warn'} />
       </Grid>
       {Object.keys(m.endpointStats ?? {}).length > 0 && <DataTable rows={Object.entries(m.endpointStats ?? {}).map(([endpoint, stats]) => ({ endpoint, ...stats }))} rowKey={(x) => x.endpoint} caption="Capacity test endpoint metrics" columns={[

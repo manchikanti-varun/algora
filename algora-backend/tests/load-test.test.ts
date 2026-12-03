@@ -146,6 +146,9 @@ describe('production capacity test', () => {
       expect(finished.rampUpSec).toBe(0);
       expect(finished.metrics.requestCount).toBeGreaterThan(0);
       expect(finished.metrics.replicaRequestCounts['test-replica']).toBe(finished.metrics.requestCount);
+      expect(finished.metrics.rateCapLimitRps).toBe(20);
+      expect(finished.metrics.rateCapWaitMaxMs).not.toBeNull();
+      expect(finished.metrics.failureCount).toBe(0);
       expect(finished.metrics.fullConcurrencyReached).toBe(true);
       expect(finished.metrics.fullConcurrencyHoldSec).toBeGreaterThanOrEqual(1);
       expect(finished.cleanupCompleted).toBe(true);

@@ -25,6 +25,7 @@ const PAGE_THINK_TIME_MS = 5_000;
 const PAGE_THINK_TIME_STEP_MS = 5_000;
 const SESSION_PAUSE_MS = 20_000;
 const SESSION_PAUSE_STEP_MS = 5_000;
+const RATE_CAP_DELAY_MS = 100;
 const ERROR_RATE_LIMIT = 0.05;
 const LATENCY_LIMIT_MS = 2_000;
 const ENDPOINTS = ['dashboard', 'courses', 'chapter', 'leaderboard'] as const;
@@ -63,6 +64,11 @@ interface Metrics {
   syntheticStudentsCreated: number;
   syntheticStudentsDeleted: number;
   replicaRequestCounts: Record<string, number>;
+  rateCapLimitRps: number;
+  rateCapWaitP95Ms: number | null;
+  rateCapWaitMaxMs: number | null;
+  rateCapWaitTotalSec: number;
+  rateCapDelayedRequests: number;
   samples: Array<{ atSec: number; activeStudents: number; requests: number; failures: number; intervalRps: number; p95Ms: number | null; rssMb: number }>;
 }
 
@@ -90,6 +96,7 @@ const emptyMetrics = (): Metrics => ({
   peakInFlightRequests: 0, peakRssMb: 0,
   eventLoopP95Ms: null, cpuMs: 0, syntheticStudentsCreated: 0, syntheticStudentsDeleted: 0, samples: [],
   replicaRequestCounts: {},
+  rateCapLimitRps: MAX_REQUESTS_PER_SECOND, rateCapWaitP95Ms: null, rateCapWaitMaxMs: null, rateCapWaitTotalSec: 0, rateCapDelayedRequests: 0,
 });
 
 function externalTargetUrl() {
@@ -197,6 +204,7 @@ function metricsSnapshot(state: {
   syntheticStudentsCreated: number;
   syntheticStudentsDeleted: number;
   replicaRequestCounts: Record<string, number>;
+  rateCapWaits: number[];
   samples: Metrics['samples'];
 }): Metrics {
   const elapsedSec = Math.max(0.001, (Date.now() - state.startedAt) / 1000);
@@ -225,7 +233,13 @@ function metricsSnapshot(state: {
     peakRssMb: state.peakRssMb, eventLoopP95Ms: state.eventLoopP95Ms,
     cpuMs: state.cpuMs, syntheticStudentsCreated: state.syntheticStudentsCreated,
     syntheticStudentsDeleted: state.syntheticStudentsDeleted,
-    replicaRequestCounts: { ...state.replicaRequestCounts }, samples: [...state.samples],
+    replicaRequestCounts: { ...state.replicaRequestCounts },
+    rateCapLimitRps: MAX_REQUESTS_PER_SECOND,
+    rateCapWaitP95Ms: samplePercentile(state.rateCapWaits, 95),
+    rateCapWaitMaxMs: state.rateCapWaits.length ? Math.round(Math.max(...state.rateCapWaits)) : null,
+    rateCapWaitTotalSec: Math.round(state.rateCapWaits.reduce((a, b) => a + b, 0) / 10) / 100,
+    rateCapDelayedRequests: state.rateCapWaits.filter((ms) => ms > RATE_CAP_DELAY_MS).length,
+    samples: [...state.samples],
   };
 }
 
@@ -477,6 +491,7 @@ async function executeRun(
     peakRssMb: 0, eventLoopP95Ms: null as number | null, cpuMs: 0,
     syntheticStudentsCreated: 0, syntheticStudentsDeleted: 0,
     replicaRequestCounts: {} as Record<string, number>,
+    rateCapWaits: [] as number[],
     samples: [] as Metrics['samples'],
   };
   let nextRequestAt = Date.now();
@@ -490,6 +505,7 @@ async function executeRun(
     if (signal.aborted) return false;
     const slot = Math.max(Date.now(), nextRequestAt);
     nextRequestAt = slot + 1000 / MAX_REQUESTS_PER_SECOND;
+    state.rateCapWaits.push(slot - Date.now());
     await sleep(slot - Date.now(), signal);
     return !signal.aborted;
   };
@@ -534,7 +550,7 @@ async function executeRun(
           state.timeoutCount++;
           state.endpointTimeouts[endpoint]++;
         }
-        if (Number(status) >= 400 || status === 'TIMEOUT_OR_NETWORK_ERROR') {
+        if (Number(status) >= 400 || status === 'TIMEOUT' || status === 'NETWORK_ERROR') {
           state.failureCount++;
           state.endpointFailures[endpoint]++;
         }

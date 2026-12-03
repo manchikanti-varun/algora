@@ -41,7 +41,8 @@ steady-state hold after all 300 are active; the full run lasts up to 16 minutes 
 Singapore replicas on the same commit, staging database, and settings. The existing browsing journey, 5–20 second
 page pauses, 20–40 second session pauses, and 20-requests/second cap are unchanged. Two consecutive 5-second samples
 over 2-second p95 or 5% errors stop the run; requests time out after 8 seconds. These are safety guardrails, not a
-latency SLA.
+latency SLA. Timeouts and network errors count as failures. The summary also reports rate-cap wait
+(`rateCapWaitP95Ms`, `rateCapWaitMaxMs`, `rateCapDelayedRequests`); cap wait is not part of route latency.
 
 Each test request carries its run ID. Search Railway logs by `loadTestRunId` and group the matching `request` events
 by `railwayReplicaId`; the run summary also reports counts from `x-railway-replica-id` response headers. A missing
