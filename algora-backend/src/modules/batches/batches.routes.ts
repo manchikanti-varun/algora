@@ -16,9 +16,11 @@ import { configuredProvider, settings } from '../ai/runtime';
 import { audit } from '../audit/audit';
 import { loadBatchFor, trainerBatchIds } from '../access';
 import { enrollByRoll } from './enrollment.service';
+import { manageFeedbackRouter } from '../feedback/feedback.routes';
 
 export const batchesRouter = Router();
 batchesRouter.use(requireAuth, requireRole('SUPER_ADMIN', 'TRAINER'));
+batchesRouter.use('/:id/courses/:courseId/chapters/:chapterId/feedback', manageFeedbackRouter);
 
 const rollSchema = z.string().trim().regex(/^[A-Za-z0-9]{10}$/, 'Roll number must be exactly 10 letters/digits').transform(normalizeRoll);
 const batchFields = {
@@ -278,6 +280,7 @@ batchesRouter.get('/:id/chapter-access', async (req, res) => {
         const row = byAccess.get(`${bc._id}:${chapter._id}`);
         const isVisible = row?.isVisible === true;
         const studentAiEnabled = row?.studentAiEnabled === true;
+        const feedbackOpen = row?.feedbackOpen === true;
         const assigned = byChapter.get(String(chapter._id));
         const courseHints = hintsByCourse.get(courseId);
         const hasPublishedHints = courseHints && (assigned?.catalogIds?.some((id) => courseHints.has(String(id)))
@@ -287,7 +290,7 @@ batchesRouter.get('/:id/chapter-access', async (req, res) => {
           : !mentor.enabled ? 'GLOBAL_DISABLED' : !batchAiAvailable(controls, courseId) ? 'BATCH_UNAVAILABLE'
           : providerConfigured ? 'AVAILABLE' : hasPublishedHints ? 'PUBLISHED_HINTS_ONLY' : 'NO_AI_SOURCE';
         return { chapterId: chapter._id, title: chapter.title, order: chapter.order, isVisible, unlockedAt: row?.unlockedAt,
-          problemCount: assigned?.count ?? 0, studentAiEnabled, aiAvailability };
+          problemCount: assigned?.count ?? 0, studentAiEnabled, feedbackOpen, aiAvailability };
       }),
     }];
   });

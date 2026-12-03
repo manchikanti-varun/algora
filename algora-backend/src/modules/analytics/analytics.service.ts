@@ -1,5 +1,6 @@
 import { Types } from 'mongoose';
-import { Batch, BatchCourse, College, Course, Enrollment, LeetcodeLink, LeetcodeSyncJob, LeetcodeSyncLog, PendingEnrollment, User, type UserDoc } from '../../models';
+import { Batch, BatchCourse, College, Course, Enrollment, LeetcodeLink, LeetcodeSyncJob, LeetcodeSyncLog, PendingEnrollment, SolveEvidence, User, type UserDoc } from '../../models';
+import { countingSources, verifiedLinkIds } from '../leetcode/evidence.repository';
 import { trainerBatchIds } from '../access';
 import { scopeProblems, scoreStudents, visibleContent, type ChapterInfo } from '../progress/progress.service';
 import { getScoring } from '../progress/scoring';
@@ -290,4 +291,79 @@ export async function problemStats(u: UserDoc, f: Filters) {
     }
   }
   return out;
+}
+
+const IST_MS = 330 * 60_000;
+const dayKey = (d: Date) => new Date(d.getTime() + IST_MS).toISOString().slice(0, 10);
+/**
+ * Completion by day, chapter and problem for each batch-course in scope, with the sync health of the same students next to
+ * it, so a low number can be read correctly (missing link, stale or gap-flagged data). Trainers only see their own batches
+ * (performanceRows -> scopedBatches). Reads stored evidence only; never contacts LeetCode.
+ * A day counts a solve on the provider submission date when known, otherwise on the date Algora verified it.
+ */
+export async function completionReport(u: UserDoc, f: Filters, days = 30) {
+  const { rows, contexts } = await performanceRows(u, { ...f, q: undefined, verification: undefined, minPct: undefined, maxPct: undefined, syncFilter: undefined });
+  const now = Date.now();
+  const since = now - days * 86_400_000;
+  const items = await mapLimit(contexts, 4, async (c) => {
+    const scope = scopeProblems([c.content]);
+    const links = await verifiedLinkIds(c.studentIds);
+    const evidence = links.size && scope.size ? await SolveEvidence.find(
+      { linkId: { $in: [...links.values()] }, slug: { $in: [...scope.keys()] }, status: 'VERIFIED', source: { $in: countingSources() } } as Record<string, unknown>,
+      'studentId linkId slug firstVerifiedAt earliestObservedSolvedAt',
+    ).batchSize(10_000).lean<{ studentId: Types.ObjectId; linkId: Types.ObjectId; slug: string; firstVerifiedAt?: Date; earliestObservedSolvedAt?: Date }[]>() : [];
+    const solved = new Map<string, Map<string, Date | null>>(); // student -> slug -> solve date
+    let solvedOnKnown = 0;
+    for (const e of evidence) {
+      const sid = String(e.studentId);
+      if (String(links.get(sid)) !== String(e.linkId)) continue;
+      const m = solved.get(sid) ?? new Map<string, Date | null>();
+      if (m.has(e.slug)) continue;
+      if (e.earliestObservedSolvedAt) solvedOnKnown++;
+      m.set(e.slug, e.earliestObservedSolvedAt ?? e.firstVerifiedAt ?? null);
+      solved.set(sid, m);
+    }
+    const students = c.studentIds.length;
+    const has = (sid: string, slug: string) => solved.get(sid)?.has(slug) ?? false;
+    const chapters = c.content.map((ch) => {
+      const slugs = [...new Set(ch.problems.map((p) => p.slug))];
+      return { chapterId: ch.chapterId, chapter: ch.title, problems: slugs.length, students,
+        completedStudents: slugs.length ? c.studentIds.filter((id) => slugs.every((slug) => has(String(id), slug))).length : 0 };
+    });
+    const problems = [...scope.values()].map((p) => ({ slug: p.slug, problem: p.title, difficulty: p.difficulty, students,
+      completed: c.studentIds.filter((id) => has(String(id), p.slug)).length }));
+    const perDay = new Map<string, number>();
+    let before = 0;
+    for (const m of solved.values()) for (const at of m.values()) {
+      if (!at) continue;
+      if (at.getTime() < since) { before++; continue; }
+      perDay.set(dayKey(at), (perDay.get(dayKey(at)) ?? 0) + 1);
+    }
+    const possible = students * scope.size;
+    let running = before;
+    const daily = [...perDay].sort(([a], [b]) => a.localeCompare(b)).map(([day, newSolves]) => {
+      running += newSolves;
+      return { day, newSolves, cumulativeSolves: running, completionPct: possible ? Math.round((running / possible) * 1000) / 10 : null };
+    });
+    const ctxRows = rows.filter((r) => r.batchCourseId === String(c.bc._id));
+    const linked = ctxRows.filter((r) => r.linkState === 'LINKED');
+    const FAILED = new Set(['SYNC_FAILED', 'PROVIDER_UNAVAILABLE', 'RATE_LIMITED', 'ACCOUNT_NOT_FOUND', 'SUBMISSIONS_UNAVAILABLE']);
+    return {
+      batchCourseId: String(c.bc._id), batchId: String(c.bc.batchId), batch: c.batch?.name ?? 'Batch', courseId: String(c.bc.courseId), course: c.course?.title ?? 'Course',
+      students, problemCount: scope.size,
+      completedAll: c.studentIds.filter((id) => scope.size > 0 && [...scope.keys()].every((slug) => has(String(id), slug))).length,
+      solves: { total: [...solved.values()].reduce((a, m) => a + m.size, 0), withSubmissionDate: solvedOnKnown },
+      sync: {
+        linked: linked.length, missingLink: ctxRows.length - linked.length,
+        neverSynced: linked.filter((r) => !r.lastSyncAt).length,
+        // Overdue: the next automatic update should have happened more than 10 minutes ago (honours bootcamp hours).
+        stale: linked.filter((r) => r.lastSyncAt && r.nextAutoSyncAt && new Date(r.nextAutoSyncAt).getTime() < now - 10 * 60_000).length,
+        possibleGap: ctxRows.filter((r) => r.possibleGap).length,
+        failing: ctxRows.filter((r) => FAILED.has(r.syncDisplay)).length,
+        queuedOrDelayed: ctxRows.filter((r) => r.syncDisplay === 'QUEUED' || r.syncDisplay === 'DELAYED').length,
+      },
+      daily, chapters, problems,
+    };
+  });
+  return { days, items };
 }

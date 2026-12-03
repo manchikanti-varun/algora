@@ -97,6 +97,7 @@ export default function Page() {
           ]} />
         </>} />
       {course.description && <p className="-mt-3 mb-5 max-w-3xl whitespace-pre-line text-sm text-fg-muted">{course.description}</p>}
+      <div className="mb-5"><Notice tone="info">This is the reusable course. Changes to chapters and problems apply to every batch that uses it. To show or hide chapters, or collect feedback, for one batch, open that batch and use its Chapter Access tab.</Notice></div>
       {!can && <div className="mb-5"><Notice tone="info">You can view this course. Editing requires course permission from the Super Admin.</Notice></div>}
       <Tabs active={tab} onChange={(k) => setUrl({ tab: k })} tabs={[{ key: 'content', label: 'Content' }, { key: 'preview', label: 'Student preview' }]}>
         {tab === 'content' ? (

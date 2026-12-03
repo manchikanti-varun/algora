@@ -1,4 +1,4 @@
-import { ButtonLink } from '@/components/ui';
+import { HomeLink } from '@/components/HomeLink';
 
 import { PageTitle } from '@/components/PageTitle';
 export default function NotFound() {
@@ -9,7 +9,7 @@ export default function NotFound() {
         <p className="text-sm font-semibold text-accent-fg">404</p>
         <h1 className="mt-1 text-xl font-semibold text-fg">Page not found</h1>
         <p className="mt-2 text-sm text-fg-muted">This page does not exist, or you do not have access to it.</p>
-        <div className="mt-5"><ButtonLink href="/">Go home</ButtonLink></div>
+        <div className="mt-5"><HomeLink /></div>
       </div>
     </main>
   );

@@ -236,10 +236,13 @@ export async function cancelStaleJobs(now = new Date(), maxAgeMin = Math.max(60,
  * Students who are eligible for automatic sync, each with the calendars of their ACTIVE batches. A student enrolled in many
  * batches or courses appears ONCE, so one profile request updates every assigned problem.
  */
+const ELIGIBLE_BATCH = 5000;
 export async function eligibleStudents() {
   const batches = await Batch.find({ status: 'ACTIVE' }, '_id leetcodeSchedule').lean();
   const byBatch = new Map(batches.map((b) => [String(b._id), b.leetcodeSchedule && Object.keys(b.leetcodeSchedule).length ? policyForSchedule(b.leetcodeSchedule) : policy()]));
-  const enrollments = await Enrollment.find({ batchId: { $in: batches.map((b) => b._id) }, status: 'ACTIVE' }, 'studentId batchId').lean();
+  // Large first batches: a cohort is a few hundred small documents, and the default 101-document first batch would add
+  // sequential getMore round trips to Atlas.
+  const enrollments = await Enrollment.find({ batchId: { $in: batches.map((b) => b._id) }, status: 'ACTIVE' }, 'studentId batchId').batchSize(ELIGIBLE_BATCH).lean();
   const policies = new Map<string, PolicyConfig[]>();
   for (const e of enrollments) {
     const list = policies.get(String(e.studentId)) ?? [];
@@ -248,10 +251,14 @@ export async function eligibleStudents() {
     policies.set(String(e.studentId), list);
   }
   const ids = [...policies.keys()];
-  const links = await LeetcodeLink.find({ studentId: { $in: ids }, status: { $in: [...COUNTING_LINK_STATUSES] }, isCurrent: true, consentedAt: { $type: 'date' } }, 'studentId').lean();
+  // Links and users only depend on the enrolled ids, so read them together and keep enrolled, active students with a counting link.
+  const [links, users] = await Promise.all([
+    LeetcodeLink.find({ studentId: { $in: ids }, status: { $in: [...COUNTING_LINK_STATUSES] }, isCurrent: true, consentedAt: { $type: 'date' } }, 'studentId').batchSize(ELIGIBLE_BATCH).lean(),
+    User.find({ _id: { $in: ids }, role: 'STUDENT', status: 'ACTIVE' }, 'sync').batchSize(ELIGIBLE_BATCH).lean(),
+  ]);
   const linkOf = new Map(links.map((l) => [String(l.studentId), l._id as Types.ObjectId]));
-  const users = await User.find({ _id: { $in: [...linkOf.keys()] }, role: 'STUDENT', status: 'ACTIVE' }, 'sync').lean();
-  return users.map((u) => ({ user: u, linkId: linkOf.get(String(u._id))!, policies: policies.get(String(u._id)) ?? [policy()] }));
+  return users.filter((u) => linkOf.has(String(u._id)))
+    .map((u) => ({ user: u, linkId: linkOf.get(String(u._id))!, policies: policies.get(String(u._id)) ?? [policy()] }));
 }
 
 export interface TickResult { skipped?: string; eligible?: number; enqueued?: number; recovered?: number; cancelled?: number }

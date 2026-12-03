@@ -60,6 +60,7 @@ jobs:
       # Next.js generates global route types (LayoutProps, PageProps) before tsc can check them.
       - run: npm run typecheck
       - run: npm run lint
+      - run: npm run test:unit
 
       - name: Build
         run: npm run build

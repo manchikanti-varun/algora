@@ -2,7 +2,7 @@ import type { PipelineStage, Types } from 'mongoose';
 import { measureRequestPart, type RequestTimings } from '../../lib/request-timings';
 import { Batch, BatchChapterAccess, BatchCourse, Course, Enrollment } from '../../models';
 
-export interface VisibleChapterAccess { chapterId: Types.ObjectId; studentAiEnabled?: boolean }
+export interface VisibleChapterAccess { chapterId: Types.ObjectId; studentAiEnabled?: boolean; feedbackOpen?: boolean }
 export interface StudentContext {
   bc: { _id: Types.ObjectId; batchId: Types.ObjectId; courseId: Types.ObjectId };
   course: { _id: Types.ObjectId; title: string; description: string };
@@ -29,7 +29,7 @@ export function contextsPipeline(studentId: Types.ObjectId, options: { visibilit
       let: { batchCourseId: '$bc._id' },
       pipeline: [
         { $match: { $expr: { $eq: ['$batchCourseId', '$$batchCourseId'] }, isVisible: true } },
-        { $project: { _id: 0, chapterId: 1, studentAiEnabled: 1 } },
+        { $project: { _id: 0, chapterId: 1, studentAiEnabled: 1, feedbackOpen: 1 } },
       ],
       as: 'visible',
     },

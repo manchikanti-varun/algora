@@ -39,11 +39,12 @@ export async function buildDashboard(user: Pick<UserDoc, '_id' | 'sync' | 'leetc
   const total = { EASY: 0, MEDIUM: 0, HARD: 0 };
   for (const p of scope.values()) total[p.difficulty]++;
 
+  const feedbackOpen = new Set((ctx.visible ?? []).filter((v) => v.feedbackOpen === true).map((v) => String(v.chapterId)));
   const chapters = content.map((c) => {
     const solved = c.problems.filter((p) => score.solved.has(p.slug));
     const by = (d: string, list = c.problems) => list.filter((p) => p.difficulty === d).length;
     return {
-      chapterId: c.chapterId, title: c.title, order: c.order, total: c.problems.length, solved: solved.length,
+      chapterId: c.chapterId, title: c.title, order: c.order, total: c.problems.length, solved: solved.length, feedbackOpen: feedbackOpen.has(String(c.chapterId)),
       completionPct: c.problems.length ? Math.round((solved.length / c.problems.length) * 1000) / 10 : null,
       difficulty: { EASY: { solved: by('EASY', solved), total: by('EASY') }, MEDIUM: { solved: by('MEDIUM', solved), total: by('MEDIUM') }, HARD: { solved: by('HARD', solved), total: by('HARD') } },
       problems: c.problems.map((p) => ({ ...p, verified: score.solved.has(p.slug) })),

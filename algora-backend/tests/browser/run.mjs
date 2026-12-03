@@ -508,8 +508,10 @@ try {
     await p.waitForURL('**/student/leaderboard');
     await p.setViewportSize({ width: 1360, height: 900 });
   });
-  await step('Role-based routing: student opening /manage is sent to the student portal', async () => {
+  await step('Role-based routing: student opening /manage sees a clear state with a way back to the student portal', async () => {
     await student.page.goto(`${FE}/manage/dashboard`);
+    await student.page.getByRole('heading', { name: /not available for your account/ }).waitFor();
+    await student.page.getByRole('link', { name: /Go to my dashboard/ }).click();
     await student.page.waitForURL('**/student/dashboard');
   });
   await step('Duplicate roll number is rejected for a second Google account', async () => {

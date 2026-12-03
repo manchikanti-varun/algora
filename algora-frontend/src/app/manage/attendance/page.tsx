@@ -1,13 +1,14 @@
 'use client';
 import { CalendarCheck2, ClipboardList, FileBarChart, Plus, ScanLine } from 'lucide-react';
-import { ButtonLink, Card, EmptyState, ErrorState, Grid, PageHeader, PageSkeleton, StatCard, StatusBadge } from '@/components/ui';
+import { Button, ButtonLink, Card, EmptyState, ErrorState, Grid, PageHeader, PageSkeleton, StatCard, StatusBadge, useConfirm, useToast } from '@/components/ui';
 import { AttendanceScopeFilters, type AttendanceScope } from '@/components/attendance/AttendanceFilters';
 import { AttendanceTabs } from '@/components/attendance/AttendanceTabs';
 import { SessionsTable } from '@/components/attendance/SessionsTable';
 import { useApi } from '@/hooks/useApi';
 import { useUrlState } from '@/hooks/useUrlState';
 import { attendancePct, type SessionSummary } from '@/lib/attendance';
-import { qs } from '@/lib/api';
+import { api, errorMessage, qs } from '@/lib/api';
+import { isAdmin, useAuth } from '@/lib/auth';
 
 interface Overview {
   totals: { sessions: number; eligible: number; present: number; absent: number; morningSessions: number; afternoonSessions: number; draftSessions: number; cancelledSessions: number; percentage: number | null };
@@ -17,6 +18,12 @@ interface Overview {
 export default function Page() {
   const [filters, setFilters] = useUrlState<AttendanceScope>({ batchId: '', collegeId: '', from: '', to: '', sessionType: '' });
   const o = useApi<Overview>(`/attendance/overview${qs(filters)}`);
+  const { user } = useAuth(); const toast = useToast(); const confirm = useConfirm();
+  const reconcile = async () => {
+    if (!await confirm({ title: 'Recheck session counts?', body: 'Recomputes present and absent totals for finalized sessions from their records and repairs any that differ. Records themselves are not changed.', confirmLabel: 'Recheck counts' })) return;
+    try { const r = await api<{ checked: number; repaired: number }>('/attendance/reconcile', { method: 'POST', body: {} }); toast.success(`Checked ${r.checked} sessions, repaired ${r.repaired}`); if (r.repaired) await o.reload(); }
+    catch (e) { toast.error(errorMessage(e)); }
+  };
   const clear = () => setFilters({ batchId: '', collegeId: '', from: '', to: '', sessionType: '' });
   return (
     <div className="space-y-6">
@@ -37,6 +44,7 @@ export default function Page() {
             <ButtonLink href="/manage/attendance/analytics" variant="secondary" size="sm">Analytics</ButtonLink>
             <ButtonLink href="/manage/attendance/register" variant="secondary" size="sm">Attendance register</ButtonLink>
             <ButtonLink href="/manage/attendance/students" variant="secondary" size="sm">Student attendance</ButtonLink>
+            {isAdmin(user) && <Button variant="ghost" size="sm" onClick={() => void reconcile()}>Recheck session counts</Button>}
           </div>
           <Card title="Recent sessions" description="Newest recorded attendance across the selected scope" actions={
             <div className="flex items-center gap-2 text-[13px] text-fg-muted">

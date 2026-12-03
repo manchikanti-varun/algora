@@ -47,11 +47,16 @@ export interface ProviderView {
 /** Enabled = switched on in the environment AND not disabled by an admin. Admins cannot enable what env did not. */
 const isEnabled = (p: SubmissionProvider, s: Effective) => providerEnvEnabled(p.id) && !s.disabled.has(p.id);
 
-export async function providerViews(): Promise<{ settings: Effective; views: ProviderView[]; states: Map<string, StateDoc> }> {
-  const s = await loadSettings();
-  const states = await getStates();
+export async function providerViews(settings?: Promise<Effective>): Promise<{ settings: Effective; views: ProviderView[]; states: Map<string, StateDoc> }> {
+  // Independent reads run together: settings, provider states, then every provider's token bucket at once.
+  const [s, states] = await Promise.all([settings ?? loadSettings(), getStates()]);
+  const ordered = orderByPriority(registry(), s);
+  const tokens = await Promise.all(ordered.map((p) => {
+    const rate = s.providerRatePerMin(p.id);
+    return availableTokens(providerBucket(p.id), rate, burstOf(rate));
+  }));
   const views: ProviderView[] = [];
-  for (const p of orderByPriority(registry(), s)) {
+  for (const [index, p] of ordered.entries()) {
     const d = states.get(pKey(p.id));
     const auth = p.authorization();
     const configurationReason = isTestOverride() ? null : providerConfigurationReason(p.id);
@@ -70,7 +75,7 @@ export async function providerViews(): Promise<{ settings: Effective; views: Pro
       successRate: total ? Math.round(((d?.successes ?? 0) / total) * 1000) / 10 : null, avgLatencyMs: d?.latencyEwmaMs != null ? Math.round(d.latencyEwmaMs) : null,
       acceptedRetrievals: d?.acceptedRetrievals ?? 0, lastAcceptedRetrievalAt: d?.lastAcceptedRetrievalAt ?? null,
       lastSuccessAt: d?.lastSuccessAt ?? null, lastFailureAt: d?.lastFailureAt ?? null, lastError: d?.lastError ?? null, lastErrorKind: d?.lastErrorKind ?? null,
-      ratePerMin: rate, tokensAvailable: await availableTokens(providerBucket(p.id), rate, burstOf(rate)),
+      ratePerMin: rate, tokensAvailable: tokens[index],
     });
   }
   return { settings: s, views, states };

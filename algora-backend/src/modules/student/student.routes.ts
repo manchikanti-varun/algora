@@ -13,7 +13,7 @@ import { audit } from '../audit/audit';
 import { getScoring } from '../progress/scoring';
 import { buildDashboard, verifiedHistory } from '../progress/dashboard';
 import { linkView, withdrawConsent } from '../leetcode/links.service';
-import { currentLinkWithEvidence, purgeStudentLeetcodeData } from '../leetcode/evidence.repository';
+import { currentLinkWithEvidence, purgeStudentLeetcodeData, submissionHistory } from '../leetcode/evidence.repository';
 import { batchCourseBoard, cachedBoard, clearBoardCache, contentFor, paginate, scopeProblems } from '../progress/progress.service';
 import { courseContent } from '../progress/course-content';
 import { studentAi } from '../ai/student.routes';
@@ -21,14 +21,17 @@ import { batchAiAvailable, practice } from '../ai/context';
 import { configuredProvider, settings } from '../ai/runtime';
 import { AiBatch, AiConversation } from '../../models/ai';
 import { studentAttendanceData } from '../attendance/attendance.service';
+import { studentFeedbackRouter } from '../feedback/student-feedback.routes';
 
 
 export const studentRouter = Router();
 studentRouter.use(requireAuth, requireRole('STUDENT'));
 studentRouter.use('/requests', ownRequestsRouter);
 studentRouter.use('/ai', studentAi);
+studentRouter.use('/chapters/:chapterId/feedback', studentFeedbackRouter);
 
 /** Visible chapter metadata only; problems are returned from the chapter endpoint and only when visible. */
+const feedbackOpenIds = (ctx: { visible?: { chapterId: unknown; feedbackOpen?: boolean }[] }) => new Set((ctx.visible ?? []).filter((v) => v.feedbackOpen === true).map((v) => String(v.chapterId)));
 studentRouter.get('/courses', async (req, res) => {
   const timings: RequestTimings = {};
   res.locals.requestTimings = timings;
@@ -43,12 +46,13 @@ studentRouter.get('/courses', async (req, res) => {
   const verified = new Set(evidence.map((item) => item.slug));
   const items = ctxs.map(({ bc, course, batchName }, index) => {
     const content = contents[index];
+    const openFeedback = feedbackOpenIds(ctxs[index]);
     const available = scopeProblems([content]);
     const verifiedSolved = [...available.keys()].filter((slug) => verified.has(slug)).length;
     const next = content.find((chapter) => chapter.problems.some((problem) => !verified.has(problem.slug)));
     return {
       batchCourseId: bc._id, batchId: bc.batchId, batchName, courseId: course._id, title: course.title, description: course.description,
-      chapters: content.map((chapter) => ({ _id: chapter.chapterId, title: chapter.title, order: chapter.order })),
+      chapters: content.map((chapter) => ({ _id: chapter.chapterId, title: chapter.title, order: chapter.order, feedbackOpen: openFeedback.has(String(chapter.chapterId)) })),
       progress: { verifiedSolved, total: available.size, completionPct: available.size ? verifiedSolved / available.size * 100 : null },
       nextChapterId: next?.chapterId ?? null,
     };
@@ -92,6 +96,8 @@ studentRouter.get('/chapters/:chapterId', async (req, res) => {
   res.json({
     chapter: { _id: chapter._id, title: chapter.title, description: chapter.description, studentAiEnabled: visible.studentAiEnabled === true, aiEnabled },
     course: { _id: ctx.course._id, title: ctx.course.title }, batchName: ctx.batchName,
+    // Availability comes from the visibility row already read with the enrollment check: no feedback query on a chapter visit.
+    feedback: { open: visible.feedbackOpen === true },
     problems: problems.map(({ catalogEligible, problemNumber, topics, ...p }) => {
       const e = ev.get(p.slug);
       return { ...p, catalogEligible, hasAiHistory: historyIds.has(String(p._id)), problemNumber, topics, points: scoring[p.difficulty], verified: !!e, evidence: e ? { firstVerifiedAt: e.firstVerifiedAt ?? null, lastVerifiedAt: e.lastVerifiedAt ?? null, earliestObservedSolvedAt: e.earliestObservedSolvedAt ?? null, latestObservedSolvedAt: e.latestObservedSolvedAt ?? null } : null };
@@ -101,6 +107,62 @@ studentRouter.get('/chapters/:chapterId', async (req, res) => {
   });
 });
 
+/**
+ * "Synced accepted submissions" for one problem, loaded on demand from the chapter page. The student is always the
+ * authenticated user (no student id is accepted). Reads Algora's database only; it never contacts LeetCode.
+ */
+const SLUG = z.string().trim().toLowerCase().max(120).regex(/^[a-z0-9]+(-[a-z0-9]+)*$/, 'Use a canonical problem slug');
+studentRouter.get('/submissions', async (req, res) => {
+  const { slug } = parse(z.object({ slug: SLUG }), req.query);
+  const history = await submissionHistory(req.user!._id, slug);
+  res.set('Cache-Control', 'no-store');
+  res.json({
+    slug, label: 'Synced accepted submissions', ...history,
+    availableFields: ['status', 'submittedAt'],
+    note: 'Algora sees your most recent accepted submissions on each update. Older submissions outside that window may not appear; verified problems stay counted.',
+  });
+});
+/**
+ * Student analytics for one batch-course, loaded on demand by the Progress page (not on the dashboard path). Same fresh
+ * enrollment + visibility check and the same counting evidence as the dashboard; topics come from the shared catalog
+ * metadata. Reads Algora's database only.
+ */
+studentRouter.get('/analytics', async (req, res) => {
+  const { batchCourseId } = parse(z.object({ batchCourseId: objectId }), req.query);
+  const [ctxs, { evidence }] = await Promise.all([
+    studentContexts(req.user!._id, undefined, 'contexts', { visibility: true }),
+    currentLinkWithEvidence(req.user!._id),
+  ]);
+  const ctx = ctxs.find((c) => String(c.bc._id) === batchCourseId);
+  if (!ctx) throw notFound('Context not found');
+  const course = await courseContent(ctx.bc.courseId);
+  const visible = new Set((ctx.visible ?? []).map((v) => String(v.chapterId)));
+  const solved = new Map(evidence.map((e) => [e.slug, e]));
+  const topics = new Map<string, { topic: string; solved: number; total: number }>();
+  const assigned = new Map<string, { slug: string; title: string; chapter: string }>();
+  for (const chapter of course.chapters) {
+    if (!visible.has(String(chapter._id))) continue;
+    for (const p of course.problemsByChapter.get(String(chapter._id)) ?? []) {
+      if (assigned.has(p.slug)) continue; // each problem once, as in scoring
+      assigned.set(p.slug, { slug: p.slug, title: p.title, chapter: chapter.title });
+      for (const topic of p.topics.length ? p.topics : ['Uncategorised']) {
+        const t = topics.get(topic) ?? { topic, solved: 0, total: 0 };
+        t.total++; if (solved.has(p.slug)) t.solved++;
+        topics.set(topic, t);
+      }
+    }
+  }
+  const recent = [...assigned.values()].filter((p) => solved.has(p.slug)).map((p) => {
+    const e = solved.get(p.slug)!;
+    return { ...p, solvedOn: e.earliestObservedSolvedAt ?? null, verifiedByAlgoraOn: e.firstVerifiedAt ?? null };
+  }).sort((a, b) => (b.solvedOn ?? b.verifiedByAlgoraOn ?? new Date(0)).getTime() - (a.solvedOn ?? a.verifiedByAlgoraOn ?? new Date(0)).getTime()).slice(0, 10);
+  res.set('Cache-Control', 'no-store');
+  res.json({
+    assigned: assigned.size, completed: [...assigned.keys()].filter((slug) => solved.has(slug)).length,
+    byTopic: [...topics.values()].sort((a, b) => b.total - a.total || a.topic.localeCompare(b.topic)),
+    recent,
+  });
+});
 // ---------- Progress, leaderboard, profile ----------
 
 const ctxQuery = z.object({ batchCourseId: _oid.optional() });

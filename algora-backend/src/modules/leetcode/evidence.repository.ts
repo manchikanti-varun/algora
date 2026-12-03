@@ -80,6 +80,36 @@ export async function recordObservations(
   return r.upsertedCount;
 }
 
+const SUBMISSION_ID = /^\d{1,20}$/;
+/** Link to the submission on LeetCode. Built only from a numeric provider id; LeetCode decides who may open it. */
+export const submissionUrl = (submissionId: string | null | undefined) =>
+  submissionId && SUBMISSION_ID.test(submissionId) ? `https://leetcode.com/submissions/detail/${submissionId}/` : null;
+
+/**
+ * One student's synced accepted submissions for one problem, from Algora's database only (never contacts LeetCode).
+ * Scoped to the student's current consented link, like counting evidence. Fields the provider does not return (language,
+ * runtime, memory, tests passed, percentile) are not invented.
+ */
+export async function submissionHistory(studentId: Types.ObjectId, slug: string, limit = 50) {
+  const link = await LeetcodeLink.findOne({ studentId, isCurrent: true }, '_id status consentedAt').lean();
+  const counts = !!link && (COUNTING_LINK_STATUSES as readonly string[]).includes(link.status) && link.consentedAt instanceof Date;
+  if (!link || !counts) return { linked: false, verified: false, solvedOn: null, verifiedByAlgoraOn: null, total: 0, submissions: [] };
+  const [evidence, rows, total] = await Promise.all([
+    SolveEvidence.findOne({ studentId, linkId: link._id, slug, status: 'VERIFIED', source: { $in: countingSources() } } as Record<string, unknown>, 'earliestObservedSolvedAt firstVerifiedAt').lean<{ earliestObservedSolvedAt?: Date | null; firstVerifiedAt?: Date | null }>(),
+    ObservedSubmission.find({ studentId, linkId: link._id, slug }, 'submissionId submittedAt firstSeenAt').sort({ submittedAt: -1, firstSeenAt: -1 }).limit(limit).lean(),
+    ObservedSubmission.countDocuments({ studentId, linkId: link._id, slug }),
+  ]);
+  return {
+    linked: true, verified: !!evidence,
+    /** Provider submission time of the earliest accepted submission Algora observed, when the provider gave one. */
+    solvedOn: evidence?.earliestObservedSolvedAt ?? null,
+    /** When Algora first confirmed the problem. Shown instead of "Solved on" when no submission time is known. */
+    verifiedByAlgoraOn: evidence?.firstVerifiedAt ?? null,
+    total,
+    submissions: rows.map((r) => ({ submissionId: r.submissionId, status: 'ACCEPTED' as const, submittedAt: r.submittedAt ?? null, firstSeenAt: r.firstSeenAt ?? null, url: submissionUrl(r.submissionId) })),
+  };
+}
+
 /** Student withdrew consent and asked for deletion: remove every LeetCode-derived record for them. */
 export async function purgeStudentLeetcodeData(studentId: Types.ObjectId | string) {
   const [e, o, c] = await Promise.all([

@@ -4,6 +4,7 @@ import { useMemo, useState } from 'react';
 import { Eye, Upload, UserMinus, UserPlus } from 'lucide-react';
 import { Badge, Button, Card, DataTable, EmptyState, ErrorState, fmtDate, Input, Menu, Modal, Notice, Pagination, SearchInput, StatusBadge, TableSkeleton, timeAgo, useConfirm, usePageTitle, useToast } from '@/components/ui';
 import { useBatch } from '@/components/manage/BatchContext';
+import { withFrom } from '@/lib/nav';
 import { useApi } from '@/hooks/useApi';
 import { useUrlState } from '@/hooks/useUrlState';
 import { api, errorMessage, qs } from '@/lib/api';
@@ -90,7 +91,7 @@ export default function Page() {
               empty={f.q ? <EmptyState title="No matching students" body="Try a different name or roll number." compact />
                 : <EmptyState title="No students enrolled" body="Enroll a student by roll number, or import a CSV." action={!ro ? <Button onClick={() => setEnrollOpen(true)}>Enroll student</Button> : undefined} />}
               columns={[
-                { key: 'n', header: 'Student', cell: (e) => <><Link className="font-medium text-fg hover:text-accent-fg hover:underline" href={`/manage/students/${e.studentId._id}`}>{e.studentId.fullName}</Link><span className="block text-xs text-fg-subtle">{e.studentId.rollNumber}</span></> },
+                { key: 'n', header: 'Student', cell: (e) => <><Link className="font-medium text-fg hover:text-accent-fg hover:underline" href={withFrom(`/manage/students/${e.studentId._id}`, `/manage/batches/${batch._id}/students`)}>{e.studentId.fullName}</Link><span className="block text-xs text-fg-subtle">{e.studentId.rollNumber}</span></> },
                 { key: 'l', header: 'LeetCode', cell: (e) => e.studentId.leetcodeUsername ?? <StatusBadge status="UNLINKED" /> },
                 { key: 'd', header: 'Enrolled', optional: true, cell: (e) => fmtDate(e.enrolledAt) },
                 { key: 'x', header: <span className="sr-only">Actions</span>, className: 'text-right', cell: (e) => (

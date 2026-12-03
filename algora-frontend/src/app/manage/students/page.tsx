@@ -1,7 +1,7 @@
 'use client';
 import Link from 'next/link';
 import { SlidersHorizontal } from 'lucide-react';
-import { useRouter } from 'next/navigation';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { Badge, Button, Card, Combobox, DataTable, EmptyState, ErrorState, FilterChips, InlineSelect, PageHeader, Pagination, Popover, SearchInput, StatusBadge, TableSkeleton, timeAgo } from '@/components/ui';
 import { useDebouncedUrlText } from '@/components/manage/Filters';
 import type { Paged } from '@/components/manage/types';
@@ -9,6 +9,7 @@ import { useApi } from '@/hooks/useApi';
 import { useUrlState } from '@/hooks/useUrlState';
 import { qs } from '@/lib/api';
 import { isAdmin, useAuth } from '@/lib/auth';
+import { withFrom } from '@/lib/nav';
 import { loadBatches, loadColleges } from '@/lib/options';
 import { useState } from 'react';
 
@@ -27,6 +28,8 @@ const ISSUES = [
 export default function Page() {
   const { user } = useAuth();
   const router = useRouter();
+  const sp = useSearchParams();
+  const here = `${usePathname()}${sp.size ? `?${sp.toString()}` : ''}`;
   const [f, set] = useUrlState({ q: '', batchId: '', collegeId: '', issue: '', page: '1' });
   const [names, setNames] = useState<Record<string, string>>({});
   const [text, setText] = useDebouncedUrlText(f.q, (q) => set({ q, page: '' }));
@@ -57,14 +60,14 @@ export default function Page() {
           <>
             <DataTable
               toolbar={toolbar} columnsKey="students" caption="Students" rows={list.data?.items ?? []} rowKey={(r) => r._id}
-              onRowClick={(r) => router.push(`/manage/students/${r._id}`)}
+              onRowClick={(r) => router.push(withFrom(`/manage/students/${r._id}`, here))}
               empty={!list.data ? <TableSkeleton /> : (
                 <EmptyState title={filtered ? 'No students match these filters' : 'No students yet'}
                   body={filtered ? undefined : 'Students appear here after they register and are enrolled in a batch.'}
                   action={filtered ? <Button variant="secondary" size="sm" onClick={clear}>Clear filters</Button> : undefined} />
               )}
               columns={[
-                { key: 'student', header: 'Student', cell: (r) => <div><Link className="font-medium text-accent-fg hover:underline" href={`/manage/students/${r._id}`}>{r.fullName}</Link><p className="text-xs text-fg-subtle">{r.rollNumber}</p></div> },
+                { key: 'student', header: 'Student', cell: (r) => <div><Link className="font-medium text-accent-fg hover:underline" href={withFrom(`/manage/students/${r._id}`, here)}>{r.fullName}</Link><p className="text-xs text-fg-subtle">{r.rollNumber}</p></div> },
                 { key: 'college', header: 'College', optional: true, cell: (r) => r.college ?? '—' },
                 { key: 'batches', header: 'Batches', optional: true, align: 'right', cell: (r) => <span className="tabular-nums">{r.batches}</span> },
                 { key: 'leetcode', header: 'LeetCode', cell: (r) => r.link ? <span className="inline-flex items-center gap-2">{r.link.username}<StatusBadge status={r.link.status} /></span> : <StatusBadge status="UNLINKED" /> },

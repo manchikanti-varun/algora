@@ -76,6 +76,10 @@ async function seed(n: number, batches = 1) {
 
 interface Scenario {
   name: string; n: number; minutes?: number; batches?: number;
+  /** Automatic interval under test (LEETCODE_SYNC_INTERVAL_MINUTES); default 30. */
+  intervalMin?: number;
+  /** Fraction of students whose recent window is empty, so the sync also checks the account (cached probe). */
+  emptyFraction?: number;
   /** fraction of students that request a manual update, and how often (minutes). period 0 = once, simultaneously at `at`. */
   manual?: { fraction: number; periodMin: number; atMin?: number };
   events?: (minute: number, ctx: { mock: Recording; ids: string[] }) => Promise<void> | void;
@@ -87,8 +91,12 @@ async function run(sc: Scenario) {
   const minutes = sc.minutes ?? 60;
   const ids = await seed(sc.n, sc.batches ?? 1);
   const mock = new Recording();
-  for (let i = 0; i < sc.n; i++) for (let p = 0; p < 3; p++) mock.solve(`u${i}`, `problem-${p}`, new Date(start.getTime() - (p + 1) * 3600_000));
+  const empty = Math.round(sc.n * (sc.emptyFraction ?? 0));
+  for (let i = empty; i < sc.n; i++) for (let p = 0; p < 3; p++) mock.solve(`u${i}`, `problem-${p}`, new Date(start.getTime() - (p + 1) * 3600_000));
+  for (let i = 0; i < empty; i++) mock.register(`u${i}`);
   setProvidersForTests([mock]);
+  const previousInterval = env.LEETCODE_SYNC_INTERVAL_MINUTES;
+  (env as any).LEETCODE_SYNC_INTERVAL_MINUTES = sc.intervalMin ?? 30; invalidateSettings();
   (env as any).LEETCODE_SYNC_ENABLED = true; (env as any).LEETCODE_GLOBAL_RATE_PER_MIN = RATE; (env as any).LEETCODE_CONCURRENCY = 2;
   const burst = burstOf(RATE);
   const manualIds = sc.manual ? ids.slice(0, Math.round(ids.length * sc.manual.fraction)) : [];
@@ -123,6 +131,7 @@ async function run(sc: Scenario) {
     if (i % 50 === 0) peakRss = Math.max(peakRss, process.memoryUsage().rss);
     void minute;
   }
+  (env as any).LEETCODE_SYNC_INTERVAL_MINUTES = previousInterval; invalidateSettings();
   const cpu = process.cpuUsage(cpu0); const wall = performance.now() - t0;
   const jobs: any[] = await LeetcodeSyncJob.find({ startedAt: { $exists: true } }).lean();
   const waits = (t?: string) => jobs.filter((j) => !t || j.trigger === t).map((j) => Math.max(0, j.startedAt.getTime() - j.dueAt.getTime()));
@@ -138,16 +147,25 @@ async function run(sc: Scenario) {
   const dupEvid = await SolveEvidence.aggregate([{ $group: { _id: { s: '$studentId', slug: '$slug' }, n: { $sum: 1 } } }, { $match: { n: { $gt: 1 } } }]);
   const lat = [...dbOps.lat].sort((a, b) => a - b);
   const synced = await User.countDocuments({ 'sync.lastSuccessAt': { $exists: true } });
+  const syncedIds = new Set((await User.find({ 'sync.lastSuccessAt': { $exists: true } }, '_id').lean()).map((x) => String(x._id)));
+  const syncedWithSolves = await User.countDocuments({ 'sync.lastSuccessAt': { $exists: true }, leetcodeUsername: { $nin: Array.from({ length: empty }, (_, i) => `u${i}`) } });
   return {
-    scenario: sc.name, students: sc.n, virtualMinutes: minutes,
-    requests: { total: mock.calls, perMinuteAvg: +(mock.calls / minutes).toFixed(2), maxIn60s: maxWindow, budgetBound: burst + RATE, withinBudget: maxWindow <= burst + RATE },
+    scenario: sc.name, students: sc.n, virtualMinutes: minutes, intervalMin: sc.intervalMin ?? 30,
+    requests: { total: mock.calls, accountProbes: mock.probeCalls, perMinuteAvg: +(mock.calls / minutes).toFixed(2),
+      callsPerJob: jobs.length ? +((mock.calls + mock.probeCalls) / jobs.length).toFixed(2) : null,
+      steadyPerMinute: (() => { const from = start.getTime() + (minutes - 60) * 60_000; return +(mock.stamps.filter((x) => x >= from).length / 60).toFixed(2); })(), maxIn60s: maxWindow, budgetBound: burst + RATE, withinBudget: maxWindow <= burst + RATE },
     queue: { maxDepth, endDepth: depth.at(-1) ?? null, depthP50: pct(depth.map((d) => d * 60_000), 50) === null ? null : depth.sort((a, b) => a - b)[Math.floor(depth.length / 2)] },
     studentsSyncedAtLeastOnce: synced, studentsNeverSynced: sc.n - synced,
     waitMin: { all: { p50: pct(waits(), 50), p95: pct(waits(), 95), p99: pct(waits(), 99) }, automatic: { p50: pct(waits('SCHEDULE'), 50), p95: pct(waits('SCHEDULE'), 95) }, manual: { p50: pct(waits('MANUAL'), 50), p95: pct(waits('MANUAL'), 95), p99: pct(waits('MANUAL'), 99) } },
     jobs: { succeeded: jobs.filter((j) => j.status === 'SUCCEEDED').length, failed: jobs.filter((j) => j.status === 'FAILED').length, cancelled: await LeetcodeSyncJob.countDocuments({ status: 'CANCELLED' }), stillQueued: await LeetcodeSyncJob.countDocuments({ status: 'QUEUED' }), duplicateActiveJobs: active.length },
     manual: sc.manual ? { requests: manualRequests, queued: manualQueued, coalescedIntoExisting: manualExisting, cooldownRejected: manualCooldown } : null,
+    emptyWindowStudents: empty ? (() => {
+      const emptyIds = new Set(ids.slice(0, 0));
+      void emptyIds;
+      return { count: empty, neverSynced: sc.n - synced, jobsForNeverSynced: jobs.filter((j) => !syncedIds.has(String(j.studentId))).length };
+    })() : null,
     fairness: { jainIndex: +jain.toFixed(3), minSyncsPerStudent: Math.min(...counts), maxSyncsPerStudent: Math.max(...counts) },
-    evidence: { rows: evid, expectedRows: synced * 3, duplicateRows: dupEvid.length },
+    evidence: { rows: evid, expectedRows: syncedWithSolves * 3, duplicateRows: dupEvid.length },
     backend: { wallSec: +(wall / 1000).toFixed(1), cpuSec: +((cpu.user + cpu.system) / 1e6).toFixed(2), peakRssMB: Math.round(peakRss / 1048576), dbWorkPerJobMs: jobs.length ? +(jobWall / jobs.length).toFixed(2) : null, errorsHandled: errors },
     mongo: { reads: dbOps.reads, writes: dbOps.writes, writesPerJob: jobs.length ? +(dbOps.writes / jobs.length).toFixed(1) : null, cmdP50ms: lat[Math.floor(lat.length / 2)] ?? null, cmdP95ms: lat[Math.floor(lat.length * 0.95)] ?? null, cmdP99ms: lat[Math.floor(lat.length * 0.99)] ?? null },
   };
@@ -211,6 +229,13 @@ describe.skipIf(!RUN)('simulated load (mock provider, virtual clock, real queue 
       expect(r.requests.total).toBeLessThanOrEqual(r.jobs.succeeded + r.jobs.failed + 2 * 2);
       expect(await Enrollment.countDocuments()).toBe(600);
     }, 600_000);
+  });
+  describe('11-12. bootcamp sizing (production budget: 10 requests/min, concurrency 2)', () => {
+    // 10% of students request a manual update every 20 minutes and 5% have an empty recent window (account check).
+    const demand = { manual: { fraction: 0.1, periodMin: 20, atMin: 3 }, emptyFraction: 0.05 };
+    it('11. 200 students, 30-minute automatic interval', async () => { check(record(await run({ name: '11-bootcamp-200-30min', n: 200, minutes: 120, intervalMin: 30, ...demand }))); }, 900_000);
+    it('12. 300 students, 45-minute automatic interval', async () => { check(record(await run({ name: '12-bootcamp-300-45min', n: 300, minutes: 150, intervalMin: 45, ...demand }))); }, 900_000);
+    it('12b. 300 students, 30-minute automatic interval (for comparison)', async () => { check(record(await run({ name: '12b-bootcamp-300-30min', n: 300, minutes: 120, intervalMin: 30, ...demand }))); }, 900_000);
   });
   it('writes a one-line summary', () => {
     expect(results.length).toBeGreaterThan(0);

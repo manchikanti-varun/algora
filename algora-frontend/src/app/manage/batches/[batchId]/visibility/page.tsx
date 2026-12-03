@@ -1,4 +1,5 @@
 'use client';
+import Link from 'next/link';
 import { useState } from 'react';
 import { Button, Card, EmptyState, ButtonLink, ErrorState, StatusBadge, Switch, TableSkeleton, DataTable, useConfirm, usePageTitle, useToast } from '@/components/ui';
 import { useBatch } from '@/components/manage/BatchContext';
@@ -14,7 +15,7 @@ const availabilityLabels = {
 interface Access {
   batchCourseId: string; status: string; course: { _id: string; title: string };
   chapters: { chapterId: string; title: string; order: number; isVisible: boolean; unlockedAt?: string;
-    problemCount: number; studentAiEnabled: boolean; aiAvailability: keyof typeof availabilityLabels }[];
+    problemCount: number; studentAiEnabled: boolean; feedbackOpen: boolean; aiAvailability: keyof typeof availabilityLabels }[];
 }
 
 export default function Page() {
@@ -63,6 +64,10 @@ export default function Page() {
                   ? <div className="flex items-center gap-2"><Switch checked={c.studentAiEnabled} disabled={!!busy} showLabel label={`Ask AI for ${c.title}`}
                     onChange={(enabled) => void run(`ai-${c.chapterId}`, () => api(`/batches/${batch._id}/courses/${bc.course._id}/chapters/${c.chapterId}/student-ai`, { method: 'PUT', body: { enabled } }), enabled ? 'Ask AI enabled' : 'Ask AI disabled')} /><span className="text-xs text-fg-muted">{c.studentAiEnabled ? 'Enabled' : 'Disabled'}</span></div>
                   : <StatusBadge status={c.studentAiEnabled ? 'ACTIVE' : 'INACTIVE'} /> },
+                { key: 'feedback', header: 'Collect feedback', cell: (c) => editable
+                  ? <div className="flex items-center gap-2"><Switch checked={c.feedbackOpen} disabled={!!busy} showLabel label={`Collect feedback for ${c.title}`}
+                    onChange={(enabled) => void run(`fb-${c.chapterId}`, () => api(`/batches/${batch._id}/courses/${bc.course._id}/chapters/${c.chapterId}/feedback`, { method: 'PUT', body: { enabled } }), enabled ? 'Feedback collection opened' : 'Feedback collection closed')} /><span className="text-xs text-fg-muted">{c.feedbackOpen ? 'Open' : 'Off'}</span><Link className="text-xs text-accent-fg hover:underline" href={`/manage/batches/${batch._id}/feedback?chapter=${bc.course._id}:${c.chapterId}`}>Responses</Link></div>
+                  : <StatusBadge status={c.feedbackOpen ? 'ACTIVE' : 'INACTIVE'} label={c.feedbackOpen ? 'Open' : 'Off'} /> },
                 { key: 'effective', header: 'Effective status', cell: (c) => <StatusBadge status={c.aiAvailability === 'AVAILABLE' ? 'ACTIVE' : c.aiAvailability === 'CHAPTER_DISABLED' ? 'INACTIVE' : 'WARNING'} label={availabilityLabels[c.aiAvailability]} /> },
               ]} />
             )}

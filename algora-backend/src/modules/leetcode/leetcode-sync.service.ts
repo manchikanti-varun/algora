@@ -151,10 +151,16 @@ async function doSync(studentId: string, trigger: Trigger, now: () => Date, opts
       // Only a confirmed-existing account with no accepted submissions is a (empty) success that moves the timer.
       const okEmpty = status === 'NO_SUBMISSIONS_OBSERVED' && !!probe?.exists;
       const ok = okEmpty ? await successFields(studentId, trigger, now()) : null;
+      // The account check shares the upstream budget and returns null when no token is free (common while the queue is busy).
+      // Without a deferral that student is re-queued every few minutes, spending a request each time, and never completes.
+      // Push only the next AUTOMATIC attempt out by one normal interval. This is not a success (lastSuccessAt is untouched)
+      // and does not block a manual update, which uses nextEligibleAt.
+      const deferAuto = probe === null && trigger !== 'RECONCILIATION' ? (await successFields(studentId, trigger, now())).set['sync.nextAutoSyncAt'] as Date | undefined : undefined;
       await writeForCurrentLink(async (session) => {
         await setState(studentId, {
           status, statusDetail: detail, consecutiveFailures: 0, possibleGap: gap, lastProvider: provider.id,
           ...(waitSec ? { nextEligibleAt: new Date(now().getTime() + waitSec * 1000) } : {}),
+          ...(deferAuto ? { nextAutoSyncAt: deferAuto } : {}),
         }, session);
         await User.updateOne({ _id: studentId }, { $set: ok?.set ?? {}, $unset: { 'sync.lastError': 1, ...(ok?.unset ?? {}) } }, { session });
         await LeetcodeSyncLog.create([{ ...logBase, status: status === 'ACCOUNT_NOT_FOUND' ? 'FAILED' : 'PARTIAL', finishedAt: now(), provider: provider.id, error: detail, counts: { fetched: 0, newlyVerified: 0, attempts: r.attempts.length } }], { session });

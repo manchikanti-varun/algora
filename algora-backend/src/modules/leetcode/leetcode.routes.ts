@@ -5,7 +5,7 @@ import { env, leetcodeConfigIssues } from '../../config/env';
 import { badRequest, conflict, parse } from '../../lib/errors';
 import { objectId, pagination } from '../../lib/validate';
 import { requireAuth, requireRole } from '../../middleware/auth';
-import { EvidenceConflict, LeetcodeSyncJob, LoadTestRun, ProviderEvent, User } from '../../models';
+import { EvidenceConflict, LeetcodeSyncJob, LoadTestRun, ProviderEvent, User, type UserDoc } from '../../models';
 import { audit } from '../audit/audit';
 import { ceilings, effectiveSources, loadSettings, rawSettings, saveSettings, settingsSchema } from './integration-settings';
 import { manualEligibility } from './sync.policy';
@@ -26,18 +26,23 @@ export const leetcodeRouter = Router();
 leetcodeRouter.use(requireAuth);
 
 /** Everything the student UI needs, from the database. Timestamps are authoritative: the browser only counts down to them. */
-export async function syncView(studentId: Types.ObjectId) {
+/**
+ * `u` is the student document requireAuth already loaded and re-validated for this request (no second read). The student's
+ * most recent jobs come from one indexed query (studentId, enqueuedAt): the newest active job, if any, is always among them,
+ * and so is the latest finished one.
+ */
+export async function syncView(u: Pick<UserDoc, '_id' | 'sync' | 'leetcodeUsername'>) {
+  const studentId = u._id;
   const now = new Date();
-  const [settings, [u, job, last], link] = await Promise.all([
+  const [settings, recent, link] = await Promise.all([
     loadSettings(),
-    Promise.all([
-      User.findById(studentId, 'sync leetcodeUsername').lean(),
-      activeJob(studentId),
-      LeetcodeSyncJob.findOne({ studentId, status: { $in: ['SUCCEEDED', 'FAILED'] } }, 'status trigger finishedAt result.newlyVerified result.status').sort({ finishedAt: -1 }).lean(),
-    ]),
+    LeetcodeSyncJob.find({ studentId }, 'status trigger attempts enqueuedAt runAfter dueAt startedAt finishedAt result.newlyVerified result.status').sort({ enqueuedAt: -1 }).limit(8).lean(),
     linkView(studentId),
   ]);
-  const s = u?.sync;
+  const job = recent.find((j) => j.status === 'QUEUED' || j.status === 'RUNNING') ?? null;
+  const last = recent.filter((j) => j.status === 'SUCCEEDED' || j.status === 'FAILED')
+    .sort((a, b) => (b.finishedAt?.getTime() ?? 0) - (a.finishedAt?.getTime() ?? 0))[0] ?? null;
+  const s = u.sync;
   const pol = policy();
   const manual = manualEligibility(s?.lastManualRequestAt, now, pol);
   const backoffUntil = s?.nextEligibleAt && s.nextEligibleAt > now ? s.nextEligibleAt : null;
@@ -58,42 +63,51 @@ export async function syncView(studentId: Types.ObjectId) {
     lastResult: s?.status ?? null,
     lastJob: last ? { status: last.status, trigger: last.trigger, finishedAt: last.finishedAt ?? null, newlyVerified: last.result?.newlyVerified ?? 0, outcome: last.result?.status ?? null } : null,
     possibleGap: !!s?.possibleGap, coverage: s?.coverage ?? null,
-    hasUsername: !!u?.leetcodeUsername,
+    hasUsername: !!u.leetcodeUsername,
     link,
   };
 }
-leetcodeRouter.get('/sync-status', requireRole('STUDENT'), async (req, res) => res.json(await syncView(req.user!._id)));
+/** After a write (a manual request) the user document loaded by requireAuth is stale, so read it again. */
+export async function syncViewFresh(studentId: Types.ObjectId) {
+  const u = await User.findById(studentId, 'sync leetcodeUsername').lean();
+  return syncView(u ?? { _id: studentId, sync: undefined, leetcodeUsername: undefined } as never);
+}
+leetcodeRouter.get('/sync-status', requireRole('STUDENT'), async (req, res) => res.json(await syncView(req.user!)));
 /**
  * The ONLY student entry point to external synchronization. It queues a job (or returns the existing one); it never calls
  * LeetCode itself. The student is always the authenticated user: there is no student id in the request.
  */
 leetcodeRouter.post('/request-sync', requireRole('STUDENT'), async (req, res) => {
   const r = await requestManualSync(String(req.user!._id));
-  if (r.kind === 'COOLDOWN') return res.status(429).json({ reason: 'COOLDOWN', retryAfterSec: r.retryAfterSec, nextEligibleAt: r.nextEligibleAt, sync: await syncView(req.user!._id) });
+  if (r.kind === 'COOLDOWN') return res.status(429).json({ reason: 'COOLDOWN', retryAfterSec: r.retryAfterSec, nextEligibleAt: r.nextEligibleAt, sync: await syncViewFresh(req.user!._id) });
   if (r.kind === 'UNAVAILABLE') {
     const message = r.reason === 'PAUSED' ? 'Synchronization is paused by the administrator' : r.reason === 'NO_LINK' ? 'Link your LeetCode account first' : 'Automatic verification is not enabled yet';
-    return res.json({ accepted: false, outcome: { status: r.reason === 'PAUSED' ? 'SYNC_PAUSED' : 'VERIFICATION_UNAVAILABLE', message, newlyVerified: 0, possibleGap: false }, sync: await syncView(req.user!._id) });
+    return res.json({ accepted: false, outcome: { status: r.reason === 'PAUSED' ? 'SYNC_PAUSED' : 'VERIFICATION_UNAVAILABLE', message, newlyVerified: 0, possibleGap: false }, sync: await syncViewFresh(req.user!._id) });
   }
-  res.status(202).json({ accepted: true, created: r.kind === 'QUEUED', job: { id: r.job.id, status: r.job.status, trigger: r.job.trigger }, sync: await syncView(req.user!._id) });
+  res.status(202).json({ accepted: true, created: r.kind === 'QUEUED', job: { id: r.job.id, status: r.job.status, trigger: r.job.trigger }, sync: await syncViewFresh(req.user!._id) });
 });
 // ---------- Super Admin: integration ----------
 const admin = requireRole('SUPER_ADMIN');
 
 /** Overall integration view for the dashboard. Never returns credentials, base URLs or permission references. */
 leetcodeRouter.get('/integration', admin, async (_req, res) => {
-  const { settings, views, states } = await providerViews();
-  const upstream = upstreamBlock(states, 'leetcode-graphql');
-  const eligible = views.filter((v) => v.envEnabled && v.adminEnabled && v.authorized);
-  const access = accessSummary();
-  const stored = await rawSettings();
-  const selected = settings.paused ? null : eligible.find((v) => v.status === 'HEALTHY' || v.status === 'DEGRADED') ?? null;
-  const [queue, requests, failures, gaps, reduced, conflicts] = await Promise.all([
+  // Every read below is independent, so they run together instead of one database round trip after another.
+  const settingsLoad = loadSettings();
+  const [{ settings, views, states }, stored, tokens, lastSuccess, queue, requests, failures, gaps, reduced, conflicts] = await Promise.all([
+    providerViews(settingsLoad),
+    rawSettings(),
+    settingsLoad.then((s) => availableTokens(upstreamBucket('leetcode-graphql'), s.ratePerMin, burstOf(s.ratePerMin))),
+    User.findOne({ role: 'STUDENT', 'sync.lastSuccessAt': { $exists: true } }, 'sync.lastSuccessAt').sort({ 'sync.lastSuccessAt': -1 }).lean(),
     queueMetrics(), requestStats(),
     User.countDocuments({ role: 'STUDENT', 'sync.status': { $in: ['SYNC_FAILED', 'PROVIDER_UNAVAILABLE', 'RATE_LIMITED', 'ACCOUNT_NOT_FOUND', 'SUBMISSIONS_UNAVAILABLE', 'VERIFICATION_UNAVAILABLE'] } }),
     User.countDocuments({ role: 'STUDENT', 'sync.possibleGap': true }),
     User.countDocuments({ role: 'STUDENT', 'sync.coverage': 'REDUCED' }),
     EvidenceConflict.countDocuments({ at: { $gte: new Date(Date.now() - 7 * 24 * 3600 * 1000) } }),
   ]);
+  const upstream = upstreamBlock(states, 'leetcode-graphql');
+  const eligible = views.filter((v) => v.envEnabled && v.adminEnabled && v.authorized);
+  const access = accessSummary();
+  const selected = settings.paused ? null : eligible.find((v) => v.status === 'HEALTHY' || v.status === 'DEGRADED') ?? null;
   // One overall state and the EXACT reason synchronization is (un)available, so an admin never has to guess which switch is off.
   const configured = views.filter((v) => v.requested);
   const usable = configured.filter((v) => v.envEnabled && v.adminEnabled);
@@ -108,11 +122,10 @@ leetcodeRouter.get('/integration', admin, async (_req, res) => {
     : settings.paused ? ['PAUSED', 'Synchronization paused by the Super Admin']
     : upstream ? [upstream.reason === 'UPSTREAM_RATE_LIMITED' ? 'RATE_LIMITED' : upstream.reason === 'UPSTREAM_ACCESS_DENIED' ? 'UPSTREAM_RESTRICTED' : 'UNAVAILABLE', primary?.stateReason ?? upstream.reason]
     : [primary!.state, primary!.stateReason];
-  const tokens = await availableTokens(upstreamBucket('leetcode-graphql'), settings.ratePerMin, burstOf(settings.ratePerMin));
   res.json({
     overall, overallReason, syncEnabled: env.LEETCODE_SYNC_ENABLED, paused: settings.paused, configurationIssues: leetcodeConfigIssues,
     activation: { basis: access.basis, activated: access.activated, reason: access.reason, statement: access.statement },
-    lastSuccessfulSyncAt: (await User.findOne({ role: 'STUDENT', 'sync.lastSuccessAt': { $exists: true } }, 'sync.lastSuccessAt').sort({ 'sync.lastSuccessAt': -1 }).lean())?.sync?.lastSuccessAt ?? null,
+    lastSuccessfulSyncAt: lastSuccess?.sync?.lastSuccessAt ?? null,
     selectedProvider: selected?.id ?? null, priority: settings.priority,
     upstream: { id: 'leetcode-graphql', blocked: !!upstream, blockedUntil: upstream?.until ?? null, reason: upstream?.reason ?? null, ratePerMin: settings.ratePerMin, tokensAvailable: tokens, utilizationPct: Math.round((1 - tokens / burstOf(settings.ratePerMin)) * 100), requests },
     providers: views,

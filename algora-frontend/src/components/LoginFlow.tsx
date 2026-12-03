@@ -3,7 +3,8 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { api, errorMessage } from '@/lib/api';
-import { homeFor, useAuth, type SessionUser } from '@/lib/auth';
+import { useAuth, type SessionUser } from '@/lib/auth';
+import { homeOf, safeNext } from '@/lib/nav';
 import { GoogleSignIn } from './GoogleSignIn';
 import { BrandMark } from './BrandMark';
 import { ThemePicker } from './ThemePicker';
@@ -18,7 +19,7 @@ type Step =
 
 interface AuthResponse { status: string; user?: SessionUser; csrfToken?: string; profile?: { email: string; name: string }; reason?: string; enrolledBatches?: number }
 
-export function LoginFlow({ mode, expired }: { mode: 'student' | 'trainer'; expired?: boolean }) {
+export function LoginFlow({ mode, expired, next }: { mode: 'student' | 'trainer'; expired?: boolean; next?: string | null }) {
   const router = useRouter();
   usePageTitle(mode === 'student' ? 'Student sign in' : 'Trainer and admin sign in');
   const { user, loading, setSession } = useAuth();
@@ -29,7 +30,9 @@ export function LoginFlow({ mode, expired }: { mode: 'student' | 'trainer'; expi
   const [hasClaim, setHasClaim] = useState(false);
   const [collegeId, setCollegeId] = useState('');
   const [collegeName, setCollegeName] = useState('');
-  useEffect(() => { if (user) router.replace(homeFor(user.role)); }, [user, router]);
+  // Return to the page the user was heading to when their role may open it, otherwise to their own home.
+  useEffect(() => { if (user) router.replace(safeNext(next, user.role) ?? homeOf(user.role)); }, [user, next, router]);
+  const keepNext = safeNext(next) ? `?next=${encodeURIComponent(safeNext(next)!)}` : '';
   const MESSAGES: Record<string, string> = {
     rollNumber: 'Enter exactly 10 letters or digits.',
     mobile: 'Enter 10 to 15 digits, with an optional + at the start.',
@@ -156,7 +159,7 @@ export function LoginFlow({ mode, expired }: { mode: 'student' | 'trainer'; expi
           )}
         </div>
         <p className="mt-4 text-center text-sm text-fg-muted">
-          {mode === 'student' ? <>Trainer or admin? <Link className="font-medium text-accent-fg hover:underline" href="/trainer/login">Management sign in</Link></> : <>Student? <Link className="font-medium text-accent-fg hover:underline" href="/login">Student sign in</Link></>}
+          {mode === 'student' ? <>Trainer or admin? <Link className="font-medium text-accent-fg hover:underline" href={`/trainer/login${keepNext}`}>Management sign in</Link></> : <>Student? <Link className="font-medium text-accent-fg hover:underline" href={`/login${keepNext}`}>Student sign in</Link></>}
         </p>
       </div>
     </main>

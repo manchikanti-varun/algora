@@ -30,8 +30,26 @@ interface Ctx {
 const SyncCtx = createContext<Ctx | null>(null);
 export const useSync = () => { const c = useContext(SyncCtx); if (!c) throw new Error('useSync outside SyncProvider'); return c; };
 
-const POLL_ACTIVE_MS = 5_000;
-const POLL_IDLE_MS = 60_000;
+/*
+ * Status polling reads Algora's database only. The interval follows the job: fast while it runs, slower while it waits in the
+ * queue (it cannot finish before it starts), slower still when delayed, and every two minutes when idle (an idle tab only misses a scheduled update by up to two minutes, and it refreshes immediately on return). Jitter spreads hundreds of
+ * open tabs so they do not poll in lockstep. Hidden tabs do not poll; a tab refreshes as soon as it becomes visible again.
+ */
+const POLL_RUNNING_MS = 3_000;
+const POLL_QUEUED_MS = 10_000; // the student pressed Update progress and is waiting for it
+const POLL_DELAYED_MS = 20_000;
+const POLL_AUTO_QUEUED_MS = 45_000; // a scheduled update waiting its turn: nobody is watching it, and it can wait behind hundreds
+const POLL_IDLE_MS = 120_000;
+const POLL_ACTIVE_MS = POLL_RUNNING_MS;
+const jitter = (ms: number) => Math.round(ms * (0.8 + Math.random() * 0.4));
+export function pollDelayMs(view: Pick<SyncView, 'job'> | null) {
+  if (!view?.job) return jitter(POLL_IDLE_MS);
+  if (view.job.status === 'RUNNING') return jitter(POLL_RUNNING_MS);
+  if (view.job.trigger !== 'MANUAL') return jitter(POLL_AUTO_QUEUED_MS);
+  return jitter(view.job.delayed ? POLL_DELAYED_MS : POLL_QUEUED_MS);
+}
+/** Tabs of the same browser share status results, so a second open tab does not double the polling. */
+const CHANNEL = 'algora-sync-status';
 export const mmss = (sec: number) => `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`;
 const verifiedText = (n: number) => (n > 0 ? `${n} new ${n === 1 ? 'problem' : 'problems'} verified` : 'No new verified problems');
 
@@ -100,10 +118,10 @@ export function SyncProvider({ children }: { children: ReactNode }) {
       const requestVersion = revision.current;
       pending = api<SyncView>('/leetcode/sync-status').then((status) => {
         if (stopped) return;
-        if (requestVersion === revision.current) apply(status);
+        if (requestVersion === revision.current) { apply(status); channel?.postMessage(status); }
         failures = 0;
         blockedUntil = 0;
-        nextAt = Date.now() + (requestVersion !== revision.current || status.job ? POLL_ACTIVE_MS : POLL_IDLE_MS);
+        nextAt = Date.now() + (requestVersion !== revision.current ? jitter(POLL_ACTIVE_MS) : pollDelayMs(status));
       }).catch((error: unknown) => {
         if (stopped) return;
         failures++;
@@ -123,6 +141,14 @@ export function SyncProvider({ children }: { children: ReactNode }) {
       else void read();
     }
 
+    // Another tab just read the status: use it and push this tab's next read out by the same interval.
+    const channel = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel(CHANNEL);
+    channel?.addEventListener('message', (event: MessageEvent<SyncView>) => {
+      if (stopped || !event.data?.serverTime || submitInFlight.current) return;
+      apply(event.data);
+      nextAt = Date.now() + pollDelayMs(event.data);
+      schedule();
+    });
     refreshStatus.current = () => read(true);
     document.addEventListener('visibilitychange', onVisibility);
     void read();
@@ -131,6 +157,7 @@ export function SyncProvider({ children }: { children: ReactNode }) {
       mounted.current = false;
       clearTimeout(timer);
       document.removeEventListener('visibilitychange', onVisibility);
+      channel?.close();
       refreshStatus.current = async () => {};
     };
   }, [apply]);
@@ -162,13 +189,11 @@ export function SyncProvider({ children }: { children: ReactNode }) {
         const d = e.details as { sync?: SyncView; retryAfterSec?: number } | undefined;
         if (d?.sync) apply(d.sync);
         toast.info(`Next update available in ${mmss(d?.retryAfterSec ?? 60)}.`);
-      } else toast.error('Unable to update progress. Please try again later.');
+      } else { toast.error('Unable to update progress. Please try again later.'); void refresh(); }
     } finally {
+      // The accepted response already carries the new status ("Update queued"), so no second read is needed.
       submitInFlight.current = false;
-      if (mounted.current) {
-        setRequesting(false);
-        void refresh();
-      }
+      if (mounted.current) setRequesting(false);
     }
   }, [apply, refresh, toast]);
 
@@ -219,6 +244,8 @@ function ProgressDetails({ view, cooldown }: { view: SyncView; cooldown: number 
         <div className="flex justify-between gap-3"><dt className="text-fg-muted">Last updated</dt><dd className="text-fg">{timeAgo(view.lastSuccessAt)}</dd></div>
         <div className="flex justify-between gap-3"><dt className="text-fg-muted">Next automatic update</dt><dd className="text-fg">{view.job ? 'In progress' : view.nextAutoSyncAt ? fmtTime(view.nextAutoSyncAt) : 'Not scheduled'}</dd></div>
         {cooldown > 0 && <div className="flex justify-between gap-3"><dt className="text-fg-muted">Next update available in</dt><dd className="tabular-nums text-fg">{mmss(cooldown)}</dd></div>}
+        <div className="flex justify-between gap-3"><dt className="text-fg-muted">Current state</dt><dd className="text-fg">{stateText(view)}</dd></div>
+        {view.lastJob && <div className="flex justify-between gap-3"><dt className="text-fg-muted">Last result</dt><dd className="text-right text-fg">{outcomeText(view.lastJob)}</dd></div>}
       </dl>
       <p className="text-xs text-fg-subtle">Your progress updates automatically about every {view.autoIntervalMin} minutes. You can also request an update every 10 minutes.</p>
       <Link href="/student/profile#connected-accounts" className="text-xs font-medium text-accent-fg hover:underline">Manage connected account</Link>
@@ -226,11 +253,21 @@ function ProgressDetails({ view, cooldown }: { view: SyncView; cooldown: number 
   );
 }
 
+/** Queued, updating, delayed or idle, in words. */
+function stateText(view: SyncView) {
+  if (view.job?.status === 'RUNNING') return 'Updating progress…';
+  if (view.job) return view.job.delayed ? 'Update delayed (waiting for a free slot)' : 'Update queued';
+  return 'Idle';
+}
+function outcomeText(job: NonNullable<SyncView['lastJob']>) {
+  const when = job.finishedAt ? ` · ${timeAgo(job.finishedAt)}` : '';
+  return job.status === 'SUCCEEDED' ? `Completed · ${verifiedText(job.newlyVerified)}${when}` : `Did not complete. The next automatic update will try again${when}`;
+}
 /** One quiet line for the home page. Not a second control: it only describes the current state. */
 export function ProgressStatusLine() {
   const { view } = useSync();
   if (!view || view.link.state !== 'LINKED') return null;
-  const text = view.job ? (view.job.status === 'RUNNING' ? 'Updating progress…' : 'Update queued')
+  const text = view.job ? stateText(view)
     : view.lastSuccessAt ? `Last updated ${timeAgo(view.lastSuccessAt)}` : 'No progress updates yet';
   return <p className="mt-3 text-xs text-fg-subtle" aria-live="polite">{text}</p>;
 }

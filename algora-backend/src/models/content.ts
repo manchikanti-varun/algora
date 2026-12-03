@@ -107,6 +107,12 @@ const accessSchema = new Schema(
     chapterId: oid('Chapter'),
     isVisible: { type: Boolean, default: false },
     studentAiEnabled: { type: Boolean, default: false },
+    /** Session feedback collection for this batch chapter. A missing field means closed (existing rows stay off). */
+    feedbackOpen: { type: Boolean, default: false },
+    feedbackOpenedAt: Date,
+    /** Latest open-to-closed transition. Starts the 24-hour wait before Super Admin may delete responses. */
+    feedbackClosedAt: Date,
+    feedbackResponsesDeletedAt: Date,
     unlockedAt: Date,
     unlockedBy: oid('User', false),
   },

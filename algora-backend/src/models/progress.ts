@@ -252,7 +252,12 @@ export const AccountProbe = model(
 // Expired probes are removed by MongoDB itself (TTL 0 = delete at expiresAt).
 AccountProbe.schema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
 
-/** Submission ids seen per verified link (only when a provider returns ids). Used to detect cross-provider conflicts. */
+/**
+ * Accepted submissions observed per verified link, one row per provider submission id (only when a provider returns ids).
+ * Written in bulk by recordObservations and deduplicated by (linkId, submissionId), so retries, replicas and overlapping
+ * windows never add a second row. Shown to the student as "Synced accepted submissions"; it never affects scoring (one
+ * SolveEvidence row per problem does). Also used to detect cross-provider conflicts.
+ */
 const obsSchema = new Schema({
   linkId: oid('LeetcodeLink'),
   studentId: oid('User'),
@@ -264,6 +269,7 @@ const obsSchema = new Schema({
 });
 obsSchema.index({ linkId: 1, submissionId: 1 }, { unique: true });
 obsSchema.index({ studentId: 1 });
+obsSchema.index({ studentId: 1, linkId: 1, slug: 1, submittedAt: -1 }); // per-problem submission history
 export const ObservedSubmission = model('ObservedSubmission', obsSchema, 'observed_submissions');
 
 /** Disagreements between providers. Conflicting data is never used to award or extend verification. */

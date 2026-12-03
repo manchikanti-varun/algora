@@ -32,6 +32,9 @@ export async function queueMetrics(now = new Date()) {
     eligibleStudents: eligible.length, queueDepth: count('QUEUED'), activeJobs: count('RUNNING'), succeeded24h: count('SUCCEEDED'), failed24h: count('FAILED'), cancelled24h: count('CANCELLED'),
     retryBacklog, oldestQueuedAgeSec: oldest ? Math.max(0, Math.round((now.getTime() - oldest.dueAt.getTime()) / 1000)) : 0,
     overdueStudents: overdue, possibleGaps: gaps,
+    // Linked, enrolled students whose data is not current: never synced, or LeetCode could not find the account.
+    neverSynced: eligible.filter(({ user }) => !user.sync?.lastSuccessAt).length,
+    accountNotFound: eligible.filter(({ user }) => user.sync?.status === 'ACCOUNT_NOT_FOUND').length,
     latencyMs: { jobRunP50: pct(runs, 50), jobRunP95: pct(runs, 95), waitP50: pct(waits(), 50), waitP95: pct(waits(), 95), waitP99: pct(waits(), 99), manualWaitP95: pct(waits('MANUAL'), 95), scheduledWaitP95: pct(waits('SCHEDULE'), 95) },
   };
 }

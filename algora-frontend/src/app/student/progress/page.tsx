@@ -6,6 +6,8 @@ import { useSync } from '@/components/student/SyncProvider';
 import { useStudentDashboard } from '@/components/student/useContextChoice';
 import { useApi } from '@/hooks/useApi';
 import { qs } from '@/lib/api';
+import { solvedLabel } from '@/components/student/SubmissionDetails';
+interface StudentAnalytics { assigned: number; completed: number; byTopic: { topic: string; solved: number; total: number }[]; recent: { slug: string; title: string; chapter: string; solvedOn: string | null; verifiedByAlgoraOn: string | null }[] }
 interface Hist { slug: string; title?: string; earliestObservedSolvedAt: string | null; latestObservedSolvedAt: string | null; firstVerifiedAt: string | null }
 const PAGE_SIZE = 25;
 const name = (h: Hist) => h.title ?? h.slug.replace(/-/g, ' ');
@@ -15,6 +17,8 @@ export default function Page() {
   const { version } = useSync();
   const dash = useStudentDashboard();
   const p = useApi<{ history: Hist[] }>(dash.selectedId ? `/student/progress${qs({ batchCourseId: dash.selectedId, view: 'history', v: version })}` : null);
+  // Loaded only on this page, never on the dashboard path.
+  const a = useApi<StudentAnalytics>(dash.selectedId ? `/student/analytics${qs({ batchCourseId: dash.selectedId, v: version })}` : null);
   const [sort, setSort] = useState<{ key: SortKey; dir: 'asc' | 'desc' }>({ key: 'first', dir: 'desc' });
   const [page, setPage] = useState(1);
   const history = p.data?.history;
@@ -63,6 +67,25 @@ export default function Page() {
           )}
         </Card>
       </div>
+      <div className="grid items-start gap-5 lg:grid-cols-2">
+        <Card title="By topic" description={a.data ? `${a.data.completed} of ${a.data.assigned} assigned problems completed` : undefined}>
+          {a.error ? <ErrorState message={a.error} retry={a.reload} /> : !a.data ? <p className="text-sm text-fg-muted">Loading…</p>
+            : !a.data.byTopic.length ? <EmptyState compact title="No topics yet" />
+            : <ul className="space-y-3">{a.data.byTopic.slice(0, 12).map((t) => (
+              <li key={t.topic}>
+                <div className="mb-1 flex justify-between gap-3 text-sm"><span className="min-w-0 truncate text-fg">{t.topic}</span><span className="shrink-0 tabular-nums text-fg-muted">{t.solved} / {t.total}</span></div>
+                <ProgressBar value={t.total ? (t.solved / t.total) * 100 : null} size="sm" label={`${t.topic} progress`} />
+              </li>))}</ul>}
+        </Card>
+        <Card title="Recent verified solves">
+          {!a.data ? <p className="text-sm text-fg-muted">Loading…</p> : !a.data.recent.length ? <EmptyState compact title="Nothing verified yet" />
+            : <ul className="divide-y divide-line">{a.data.recent.map((r) => { const when = solvedLabel(r); return (
+              <li key={r.slug} className="flex justify-between gap-3 py-2 text-sm">
+                <span className="min-w-0"><span className="block truncate text-fg">{r.title}</span><span className="block text-xs text-fg-subtle">{r.chapter}</span></span>
+                <span className="shrink-0 text-right text-xs text-fg-muted">{when ? <>{when.label}<br />{fmtDateTime(when.at)}</> : '—'}</span>
+              </li>); })}</ul>}
+        </Card>
+      </div>
       <Card title="Verified each week" description="Based on when Algora first verified each problem across your courses.">
         {!wk.length ? <EmptyState compact title="Nothing verified yet" body="Solve a problem on LeetCode, then use Update progress." />
           : <BarList items={wk.map(([k, n, cum]) => ({ key: k, label: `Week of ${fmtDate(k)}`, value: n, sub: `${cum} in total` }))} format={(n) => `+${n}`} />}
@@ -72,7 +95,7 @@ export default function Page() {
           empty={<EmptyState compact title="No verified problems yet" body="Problems appear here after Algora sees an accepted submission from your LeetCode account." />}
           columns={[
             { key: 'title', header: 'Problem', sortable: true, cell: (h) => <a className="text-accent-fg hover:underline" href={`https://leetcode.com/problems/${h.slug}/`} target="_blank" rel="noopener noreferrer">{name(h)}<span className="sr-only"> (opens LeetCode in a new tab)</span></a> },
-            { key: 'first', header: 'First verified', sortable: true, cell: (h) => fmtDateTime(h.firstVerifiedAt) },
+            { key: 'first', header: 'Solved or verified on', sortable: true, cell: (h) => { const w = solvedLabel(h); return w ? <span><span className="block text-xs text-fg-subtle">{w.label}</span>{fmtDateTime(w.at)}</span> : '—'; } },
             { key: 'latest', header: 'Latest accepted seen', sortable: true, cell: (h) => fmtDateTime(h.latestObservedSolvedAt) },
           ]} />
         <Pagination page={page} pageSize={PAGE_SIZE} total={rows.length} onPage={setPage} className="border-t border-line" />

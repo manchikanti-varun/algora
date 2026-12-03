@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { Eye, UserPlus, BookPlus } from 'lucide-react';
 import { BarList, ButtonLink, Card, EmptyState, ErrorState, Grid, PageSkeleton, pct, plural, StatCard, StatusBadge, usePageTitle } from '@/components/ui';
 import { useBatch } from '@/components/manage/BatchContext';
+import { withFrom } from '@/lib/nav';
 import { useApi } from '@/hooks/useApi';
 import type { Overview } from '@/components/manage/types';
 
@@ -45,7 +46,7 @@ export default function Page() {
             <ul className="divide-y divide-line">
               {support.map((r) => (
                 <li key={`${r.studentId}-${r.batchCourseId}`} className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm">
-                  <Link className="min-w-0 truncate font-medium text-fg hover:text-accent-fg hover:underline" href={`/manage/students/${r.studentId}`}>{r.name}</Link>
+                  <Link className="min-w-0 truncate font-medium text-fg hover:text-accent-fg hover:underline" href={withFrom(`/manage/students/${r.studentId}`, base)}>{r.name}</Link>
                   {r.linkState === 'UNLINKED' ? <StatusBadge status="UNLINKED" /> : <span className="shrink-0 tabular-nums text-fg-muted">{pct(r.completionPct)}</span>}
                 </li>
               ))}

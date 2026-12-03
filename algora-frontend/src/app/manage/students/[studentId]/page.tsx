@@ -1,12 +1,13 @@
 'use client';
 import { KeyRound } from 'lucide-react';
-import { useParams } from 'next/navigation';
+import { useParams, useSearchParams } from 'next/navigation';
 import { useState } from 'react';
 import { Button, Card, DataTable, DescriptionList, EmptyState, ErrorState, fmtDate, fmtDateTime, Grid, Input, Menu, Modal, Notice, PageHeader, PageSkeleton, Pagination, ProgressBar, StatCard, StatusBadge, Textarea, timeAgo, useConfirm, useToast } from '@/components/ui';
 import { useApi } from '@/hooks/useApi';
 import { useTrackRecent } from '@/hooks/useRecent';
 import { api, errorMessage } from '@/lib/api';
 import { isAdmin, useAuth } from '@/lib/auth';
+import { fromLabel, safeNext } from '@/lib/nav';
 import { StudentAttendancePanel } from '@/components/attendance/StudentAttendancePanel';
 import type { PerfRow } from '@/components/manage/types';
 
@@ -22,6 +23,9 @@ const PAGE = 25;
 export default function Page() {
   const { studentId } = useParams<{ studentId: string }>();
   const { user } = useAuth();
+  // Where the manager came from (list with its filters, a batch, analytics...). Validated as an internal management path.
+  const from = safeNext(useSearchParams().get('from'), 'TRAINER');
+  const back = from ? { label: fromLabel(from), href: from } : { label: 'Students', href: '/manage/students' };
   const d = useApi<Detail>(`/analytics/students/${studentId}`);
   const toast = useToast(); const confirm = useConfirm();
   const [revoke, setRevoke] = useState(false); const [reason, setReason] = useState('');
@@ -29,7 +33,7 @@ export default function Page() {
   const [hPage, setHPage] = useState(1);
   const s = d.data?.student;
   useTrackRecent(s ? { href: `/manage/students/${studentId}`, label: s.fullName, kind: 'Student' } : null);
-  if (d.error) return <div className="space-y-6"><PageHeader title="Student" breadcrumbs={[{ label: 'Students', href: '/manage/students' }, { label: 'Student' }]} /><ErrorState message={d.error} retry={d.reload} /></div>;
+  if (d.error) return <div className="space-y-6"><PageHeader title="Student" breadcrumbs={[back, { label: 'Student' }]} /><ErrorState message={d.error} retry={d.reload} /></div>;
   if (!d.data || !s) return <PageSkeleton />;
   const { link } = d.data;
   const admin = isAdmin(user);
@@ -41,7 +45,7 @@ export default function Page() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title={s.fullName} docTitle={s.fullName} breadcrumbs={[{ label: 'Students', href: '/manage/students' }, { label: s.fullName }]}
+      <PageHeader title={s.fullName} docTitle={s.fullName} breadcrumbs={[back, { label: s.fullName }]}
         meta={<StatusBadge status={s.status} />}
         subtitle={`${s.rollNumber} · ${s.college ?? 'No college'} · registered ${fmtDate(s.createdAt)}`}
         actions={<>

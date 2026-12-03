@@ -1,7 +1,7 @@
 'use client';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
-import { ButtonLink, Card, EmptyState, ErrorState, PageHeader, PageSkeleton, ProgressBar } from '@/components/ui';
+import { Badge, ButtonLink, Card, EmptyState, ErrorState, PageHeader, PageSkeleton, ProgressBar } from '@/components/ui';
 import { useSync } from '@/components/student/SyncProvider';
 import type { Dashboard } from '@/components/student/types';
 import { useApi } from '@/hooks/useApi';
@@ -39,7 +39,7 @@ export default function Page() {
                 <Link href={`/student/chapters/${c.chapterId}?batchCourseId=${batchCourseId}`} prefetch={false} className="block px-4 py-3 transition-colors hover:bg-hover">
                   <div className="mb-1.5 flex items-center justify-between gap-3 text-sm">
                     <span className="flex min-w-0 gap-2"><span className="w-5 shrink-0 tabular-nums text-fg-subtle">{i + 1}.</span><span className="truncate font-medium text-fg">{c.title}</span></span>
-                    <span className="shrink-0 tabular-nums text-[13px] text-fg-muted">{c.solved} / {c.total} verified</span>
+                    <span className="flex shrink-0 items-center gap-2 tabular-nums text-[13px] text-fg-muted">{c.feedbackOpen && <Badge tone="info">Feedback open</Badge>}{c.solved} / {c.total} verified</span>
                   </div>
                   <ProgressBar value={c.completionPct} size="sm" label={`${c.title} progress`} className="pl-7" />
                 </Link>

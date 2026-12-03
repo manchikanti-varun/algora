@@ -10,7 +10,7 @@ import { audit } from '../audit/audit';
 import { loadBatchFor } from '../access';
 import { batchAnalysis } from '../attendance/attendance.analytics';
 import { batchAttendanceSummary, studentAttendanceData } from '../attendance/attendance.service';
-import { chapterStats, overview, performanceRows, problemDetail, problemStats, scopedBatches, studentChapters, type Filters } from './analytics.service';
+import { chapterStats, completionReport, overview, performanceRows, problemDetail, problemStats, scopedBatches, studentChapters, type Filters } from './analytics.service';
 
 export const analyticsRouter = Router();
 export const reportsRouter = Router();
@@ -38,6 +38,8 @@ analyticsRouter.get('/students', async (req, res) => {
   res.json({ total: rows.length, page: q.page, pageSize: q.pageSize, items: rows.slice((q.page - 1) * q.pageSize, q.page * q.pageSize) });
 });
 
+/** Completion by day / chapter / problem with sync health, per batch-course in scope. Loaded only on its analytics tab. */
+analyticsRouter.get('/completion', async (req, res) => res.json(await completionReport(req.user!, parse(filterSchema, req.query) as Filters)));
 analyticsRouter.get('/chapters', async (req, res) => res.json({ items: await chapterStats(req.user!, parse(filterSchema, req.query) as Filters) }));
 analyticsRouter.get('/problems', async (req, res) => res.json({ items: await problemStats(req.user!, parse(filterSchema, req.query) as Filters) }));
 

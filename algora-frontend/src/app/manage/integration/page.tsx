@@ -1,11 +1,13 @@
 'use client';
 import { ArrowDown, ArrowUp } from 'lucide-react';
+import Link from 'next/link';
 import { useEffect, useState } from 'react';
-import { Badge, Button, Card, DataTable, DescriptionList, Disclosure, EmptyState, ErrorState, fmtDateTime, Grid, IconButton, InlineSelect, Input, Notice, PageHeader, PageSkeleton, Pagination, StatCard, StatusBadge, TableSkeleton, Tabs, timeAgo, useConfirm, useToast } from '@/components/ui';
+import { Badge, BarList, Button, Card, DataTable, DescriptionList, Disclosure, EmptyState, ErrorState, fmtDateTime, fmtTime, human, Grid, IconButton, InlineSelect, Input, Notice, PageHeader, PageSkeleton, Pagination, StatCard, StatusBadge, TableSkeleton, Tabs, timeAgo, useConfirm, useToast } from '@/components/ui';
 import { useApi } from '@/hooks/useApi';
 import { useUrlState } from '@/hooks/useUrlState';
 import { api, errorMessage, qs } from '@/lib/api';
 import { statusLabel } from '@/lib/status';
+import { withFrom } from '@/lib/nav';
 import type { Paged } from '@/components/manage/types';
 interface ProviderView {
   id: string; displayName: string; priority: number; requested?: boolean; configurationReason?: string | null; envEnabled: boolean; adminEnabled: boolean; authorized: boolean; authorizationReason?: string; transportKind: string;
@@ -23,9 +25,10 @@ interface Overview {
   configurationIssues?: Record<string, string>;
   selectedProvider: string | null; priority: string[];
   upstream: { id: string; blocked: boolean; blockedUntil: string | null; reason: string | null; ratePerMin: number; tokensAvailable: number; utilizationPct: number;
-    requests: { lastMinute: number; lastHour: number; today: number; ok: number; rateLimited: number; accessDenied: number; failed: number; avgLatencyMs: number | null } };
+    requests: { lastMinute: number; lastHour: number; today: number; ok: number; rateLimited: number; accessDenied: number; failed: number; avgLatencyMs: number | null;
+      perMinute?: { at: string; requests: number; ok: number; rateLimited: number; accessDenied: number; failed: number }[] } };
   providers: ProviderView[];
-  queue: { eligibleStudents: number; queueDepth: number; activeJobs: number; succeeded24h: number; failed24h: number; cancelled24h: number; retryBacklog: number; oldestQueuedAgeSec: number; overdueStudents: number; possibleGaps: number;
+  queue: { eligibleStudents: number; queueDepth: number; activeJobs: number; succeeded24h: number; failed24h: number; cancelled24h: number; retryBacklog: number; oldestQueuedAgeSec: number; overdueStudents: number; possibleGaps: number; neverSynced?: number; accountNotFound?: number;
     latencyMs: { jobRunP50: number | null; jobRunP95: number | null; waitP50: number | null; waitP95: number | null; waitP99: number | null; manualWaitP95: number | null; scheduledWaitP95: number | null } };
   schedule: { bootcampHours: string; bootcampDays: string; tzOffsetMin: number; termStart: string | null; termEnd: string | null };
   students: { withFailures: number; possibleGaps: number; reducedCoverage: number }; conflicts7d: number; healthCheckConfigured: boolean;
@@ -34,9 +37,10 @@ interface Overview {
     effective: { ratePerMin: number; autoIntervalMin: number; offHoursIntervalMin: number; studentCooldownSec: number; concurrency: number; providerRatePerMin: Record<string, number> };
     ceilings: { ratePerMin: number; provider: Record<string, number> } };
 }
-interface Job { _id: string; trigger: string; status: string; attempts: number; enqueuedAt: string; finishedAt?: string; cancelReason?: string; result?: { error?: string; status?: string }; studentId?: { fullName: string; rollNumber: string } | null }
+interface Job { _id: string; trigger: string; status: string; attempts: number; enqueuedAt: string; finishedAt?: string; cancelReason?: string; result?: { error?: string; status?: string }; studentId?: { _id?: string; fullName: string; rollNumber: string } | null }
+interface SyncLog { _id: string; kind: string; status: string; trigger?: string; provider?: string; startedAt: string; finishedAt?: string; error?: string; studentId?: { _id?: string; fullName: string; rollNumber: string } | null }
 interface Gap { _id: string; fullName: string; rollNumber: string; sync?: { lastGapAt?: string; lastSuccessAt?: string } }
-interface Ev { _id: string; type: string; provider?: string; toProvider?: string; kind?: string; message?: string; at: string; studentId?: { fullName: string; rollNumber: string } | null }
+interface Ev { _id: string; type: string; provider?: string; toProvider?: string; kind?: string; message?: string; at: string; studentId?: { _id?: string; fullName: string; rollNumber: string } | null }
 interface CapacityRun {
   id: string; status: string; targetMode?: 'local' | 'external'; maxStudents: number; durationSec: number; warmupSec?: number; rampUpSec?: number;
   createdAt: string; startedAt: string | null; finishedAt: string | null;
@@ -116,7 +120,7 @@ export default function Page() {
   };
   return (
     <div className="space-y-6">
-      <PageHeader title="Integrations" subtitle="LeetCode progress updates"
+      <PageHeader title="LeetCode & Integrations" subtitle={<>Update queue, providers and sync health. Per-student submission analytics are in <Link className="text-accent-fg hover:underline" href="/manage/analytics?tab=students">Analytics</Link>.</>}
         actions={<>
           <Button variant="secondary" loading={busy === 'sync-all'} disabled={!d.syncEnabled || d.paused} onClick={async () => {
             if (!await confirm({
@@ -164,7 +168,7 @@ export default function Page() {
       <Tabs active={u.tab} onChange={(tab) => setU({ tab })} tabs={[
         { key: 'providers', label: 'Providers' }, { key: 'jobs', label: 'Jobs' }, { key: 'gaps', label: 'Incomplete history' },
         { key: 'errors', label: 'Errors' }, { key: 'conflicts', label: 'Conflicts' }, { key: 'limits', label: 'Limits & schedule' },
-        { key: 'system', label: 'System health' },
+        { key: 'history', label: 'Sync history' }, { key: 'system', label: 'System health' },
         ...(d.loadTestAllowed ? [{ key: 'capacity', label: 'Capacity test' }] : [])]}>
         {u.tab === 'providers' && <ProvidersTab d={d} busy={busy === 'save'} onMove={move} onToggle={toggle} />}
         {u.tab === 'jobs' && <JobsTab d={d} />}
@@ -172,10 +176,35 @@ export default function Page() {
         {u.tab === 'errors' && <Events />}
         {u.tab === 'conflicts' && <Conflicts />}
         {u.tab === 'limits' && <SettingsForm d={d} onSave={save} busy={busy === 'save'} />}
+        {u.tab === 'history' && <SyncHistoryTab />}
         {u.tab === 'system' && <SystemHealthTab />}
         {u.tab === 'capacity' && d.loadTestAllowed && <CapacityTests />}
       </Tabs>
     </div>
+  );
+}
+function SyncHistoryTab() {
+  const [u, setU] = useUrlState({ hpage: '1' });
+  const page = Number(u.hpage) || 1;
+  // Loaded only when this tab is opened. Reads Algora's own log; it never contacts LeetCode.
+  const h = useApi<Paged<SyncLog>>(`/audit-logs/sync-logs${qs({ page, pageSize: 25 })}`);
+  return (
+    <Card flush title="Sync history" description="Recent update runs, newest first. Logs are kept for 60 days.">
+      {h.error ? <ErrorState message={h.error} retry={h.reload} /> : !h.data ? <TableSkeleton /> : (
+        <>
+          <DataTable rows={h.data.items} rowKey={(x) => x._id} caption="Sync history" empty={<EmptyState compact title="No sync runs recorded" />} columns={[
+            { key: 'at', header: 'Started', cell: (x) => fmtDateTime(x.startedAt) },
+            { key: 'k', header: 'Run', cell: (x) => x.kind === 'JOB' ? 'Queue run' : 'Student update' },
+            { key: 's', header: 'Student', optional: true, cell: (x) => who(x.studentId) },
+            { key: 'st', header: 'Result', cell: (x) => <StatusBadge status={x.status} /> },
+            { key: 't', header: 'Trigger', optional: true, cell: (x) => x.trigger ? human(x.trigger) : '—' },
+            { key: 'p', header: 'Provider', optional: true, cell: (x) => x.provider ?? '—' },
+            { key: 'e', header: 'Detail', optional: true, cell: (x) => x.error ? <span className="whitespace-normal text-xs text-danger-fg">{x.error}</span> : '—' },
+          ]} />
+          <Pagination page={page} pageSize={h.data.pageSize} total={h.data.total} onPage={(p) => setU({ hpage: String(p) })} />
+        </>
+      )}
+    </Card>
   );
 }
 function SystemHealthTab() {
@@ -417,7 +446,9 @@ function ProvidersTab({ d, busy, onMove, onToggle }: { d: Overview; busy: boolea
   );
 }
 const sec = (ms: number | null) => (ms === null ? '—' : `${Math.round(ms / 60_000 * 10) / 10} min`);
-const who = (s?: { fullName: string; rollNumber: string } | null) => (s ? `${s.fullName} (${s.rollNumber})` : '—');
+/** Student reference that opens the student's detail (sync status, history, LeetCode account), returning here. */
+const who = (s?: { _id?: string; fullName: string; rollNumber: string } | null) => (s
+  ? (s._id ? <Link className="text-accent-fg hover:underline" href={withFrom(`/manage/students/${s._id}`, '/manage/integration')}>{s.fullName} ({s.rollNumber})</Link> : `${s.fullName} (${s.rollNumber})`) : '—');
 function JobsTab({ d }: { d: Overview }) {
   const [u, setU] = useUrlState({ jstatus: 'FAILED', jpage: '1' });
   const page = Number(u.jpage) || 1;
@@ -431,7 +462,13 @@ function JobsTab({ d }: { d: Overview }) {
           { label: 'Oldest waiting', value: `${Math.round(q.oldestQueuedAgeSec / 60)} min` },
           { label: 'Succeeded (24 h)', value: q.succeeded24h }, { label: 'Failed (24 h)', value: q.failed24h }, { label: 'Cancelled (24 h)', value: q.cancelled24h },
           { label: 'Eligible · overdue students', value: `${q.eligibleStudents} · ${q.overdueStudents}` },
+          { label: 'Never synced', value: q.neverSynced ?? '—' }, { label: 'Account not found', value: q.accountNotFound ?? '—' },
+          { label: 'Possible gaps', value: q.possibleGaps },
         ]} />
+      </Card>
+      <Card title="LeetCode requests per minute" description={`Actual outbound requests in the last hour (budget ${d.upstream.ratePerMin}/min). Analytics and status pages never send requests.`}>
+        {!d.upstream.requests.perMinute?.length ? <p className="text-sm text-fg-muted">No requests in the last hour.</p>
+          : <BarList items={d.upstream.requests.perMinute.slice(-30).map((m) => ({ key: m.at, label: fmtTime(m.at), value: m.requests, sub: [m.rateLimited ? `${m.rateLimited} HTTP 429` : '', m.accessDenied ? `${m.accessDenied} denied` : '', m.failed ? `${m.failed} failed` : ''].filter(Boolean).join(' · ') || undefined }))} />}
       </Card>
       <Card title="Delays in the last hour" description="Time from due to start.">
         <DescriptionList cols={4} items={[
@@ -469,7 +506,7 @@ function Gaps() {
         <>
           {g.data.note && <p className="border-b border-line px-4 py-2.5 text-xs text-fg-muted">{g.data.note}</p>}
           <DataTable rows={g.data.items} rowKey={(x) => x._id} caption="Students with incomplete history" empty={<EmptyState compact title="No incomplete histories" />} columns={[
-            { key: 's', header: 'Student', cell: (x) => `${x.fullName} (${x.rollNumber})` },
+            { key: 's', header: 'Student', cell: (x) => who({ _id: x._id, fullName: x.fullName, rollNumber: x.rollNumber }) },
             { key: 'g', header: 'Gap observed', cell: (x) => fmtDateTime(x.sync?.lastGapAt) },
             { key: 'l', header: 'Last successful update', cell: (x) => timeAgo(x.sync?.lastSuccessAt) },
           ]} />
@@ -508,7 +545,7 @@ function Events() {
 function Conflicts() {
   const [u, setU] = useUrlState({ cpage: '1' });
   const page = Number(u.cpage) || 1;
-  const c = useApi<Paged<{ _id: string; type: string; submissionId?: string; slug?: string; expected?: unknown; received?: unknown; provider?: string; at: string; studentId?: { fullName: string; rollNumber: string } }>>(`/leetcode/integration/conflicts${qs({ page })}`);
+  const c = useApi<Paged<{ _id: string; type: string; submissionId?: string; slug?: string; expected?: unknown; received?: unknown; provider?: string; at: string; studentId?: { _id?: string; fullName: string; rollNumber: string } }>>(`/leetcode/integration/conflicts${qs({ page })}`);
   return (
     <Card flush title="Conflicting data" description="Conflicting data is never used to award verification.">
       {c.error ? <ErrorState message={c.error} retry={c.reload} /> : !c.data ? <TableSkeleton /> : (

@@ -12,6 +12,8 @@ interface Ctx {
   user: SessionUser | null;
   loading: boolean;
   expired: boolean;
+  /** True after the user chose to sign out in this tab: the sign-in page then opens clean, without a return destination. */
+  signedOut: boolean;
   setSession: (user: SessionUser, csrfToken: string) => void;
   logout: () => Promise<void>;
 }
@@ -22,6 +24,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<SessionUser | null>(null);
   const [loading, setLoading] = useState(true);
   const [expired, setExpired] = useState(false);
+  const [signedOut, setSignedOut] = useState(false);
   const sessionEvents = useRef<BroadcastChannel | null>(null);
 
   useEffect(() => {
@@ -49,6 +52,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     clearAiDrafts();
     setCsrfToken(t);
     setExpired(false);
+    setSignedOut(false);
     setUser(u);
     sessionEvents.current?.postMessage('changed');
   }, []);
@@ -56,10 +60,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await api('/auth/logout', { method: 'POST' });
     clearAiDrafts();
     setCsrfToken(null);
+    setSignedOut(true);
     setUser(null);
     sessionEvents.current?.postMessage('changed');
   }, []);
-  return <AuthCtx.Provider value={{ user, loading, expired, setSession, logout }}>{children}</AuthCtx.Provider>;
+  return <AuthCtx.Provider value={{ user, loading, expired, signedOut, setSession, logout }}>{children}</AuthCtx.Provider>;
 }
 
 export const useAuth = () => {

@@ -50,6 +50,17 @@ const nextConfig: NextConfig = {
   async rewrites() {
     return [{ source: "/api/v1/:path*", destination: `${BACKEND_URL}/api/v1/:path*` }];
   },
+  // Parent and alias paths resolve to a real page. No existing page URL has moved; these only catch likely bookmarks and typed paths.
+  async redirects() {
+    return [
+      { source: "/student", destination: "/student/dashboard", permanent: false },
+      { source: "/student/chapters", destination: "/student/courses", permanent: false },
+      { source: "/manage", destination: "/manage/dashboard", permanent: false },
+      { source: "/trainer", destination: "/trainer/login", permanent: false },
+      { source: "/manage/integrations", destination: "/manage/integration", permanent: false },
+      { source: "/manage/batches/:id/chapter-access", destination: "/manage/batches/:id/visibility", permanent: false },
+    ];
+  },
   async headers() {
     return [{ source: "/(.*)", headers: securityHeaders }];
   },

@@ -15,6 +15,12 @@ const THINK_TIME_MS = Number(process.env.LOAD_THINK_TIME_MS ?? 5000);
 const THINK_TIME_STEP_MS = Number(process.env.LOAD_THINK_TIME_STEP_MS ?? 5000);
 const SESSION_PAUSE_MS = Number(process.env.LOAD_SESSION_PAUSE_MS ?? 20_000);
 const SESSION_PAUSE_STEP_MS = Number(process.env.LOAD_SESSION_PAUSE_STEP_MS ?? 5000);
+// Fraction of students that press Update progress in each browsing cycle (1 = every cycle, the original behaviour).
+const MANUAL_FRACTION = Number(process.env.LOAD_MANUAL_FRACTION ?? 1);
+// LOAD_STATUS_POLL=1: every student also polls /leetcode/sync-status like the browser does (120 s idle, 45 s for a queued scheduled job, 10 s for a queued manual job, 3 s running,
+// +-20% jitter). Polls are not paced by the browsing cap; they are reported separately.
+const STATUS_POLL = process.env.LOAD_STATUS_POLL === '1';
+if (!(MANUAL_FRACTION >= 0 && MANUAL_FRACTION <= 1)) throw new Error('LOAD_MANUAL_FRACTION must be 0-1');
 if (!Number.isInteger(N) || N < 1 || N > 300 || !Number.isInteger(DURATION) || DURATION < 1 || DURATION > 900) {
   throw new Error('LOAD_STUDENTS must be 1–300 and LOAD_SECONDS must be 1–900');
 }
@@ -42,13 +48,16 @@ const lat = {}; const codes = {}; const outcomes = {}; const phases = { before: 
 const rec = (k, ms, st) => { (lat[k] ??= []).push(ms); codes[`${k} ${st}`] = (codes[`${k} ${st}`] ?? 0) + 1; };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let nextRequestAt = Date.now();
+const capWaits = [];
 const pace = async () => {
   const slot = Math.max(Date.now(), nextRequestAt);
   nextRequestAt = slot + 1000 / MAX_RPS;
+  capWaits.push(slot - Date.now());
   await sleep(slot - Date.now());
 };
-async function call(s, k, method, path, body) {
-  await pace();
+let pollCount = 0;
+async function call(s, k, method, path, body, { paced = true } = {}) {
+  if (paced) await pace();
   const h = { origin: ORIGIN, cookie: s.cookie }; if (body) h['content-type'] = 'application/json'; if (method !== 'GET') h['x-csrf-token'] = s.csrf;
   const t = performance.now(); const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 8_000);
@@ -97,11 +106,22 @@ const sampler = (async () => {
     await new Promise((r2) => setTimeout(r2, 10_000));
   }
 })();
+const jitter = (ms) => Math.round(ms * (0.8 + Math.random() * 0.4));
+async function pollStatus(s, i) {
+  await sleep(Math.random() * 60_000); // tabs were opened at different times
+  while (Date.now() < until) {
+    const r = await call(s, 'GET /leetcode/sync-status (poll)', 'GET', '/leetcode/sync-status', undefined, { paced: false });
+    pollCount++;
+    const job = r.j?.job;
+    await sleep(jitter(!job ? 120_000 : job.status === 'RUNNING' ? 3_000 : job.trigger !== 'MANUAL' ? 45_000 : job.delayed ? 20_000 : 10_000));
+  }
+}
 const rampMs = PROFILE === 'student-pages'
   ? Math.min(60_000, DURATION * 500, Math.ceil(N / 5 * 1000))
   : 0;
 await Promise.all(students.map(async (s, i) => {
   await sleep(students.length > 1 ? i * rampMs / (students.length - 1) : 0);
+  if (STATUS_POLL && PROFILE === 'student-pages') void pollStatus(s, i);
   let bc = null, ch = null;
   while (Date.now() < until) {
     const d = await call(s, 'GET /student/dashboard', 'GET', '/student/dashboard');
@@ -115,10 +135,10 @@ await Promise.all(students.map(async (s, i) => {
         await sleep(THINK_TIME_MS + ((i + 2) % 4) * THINK_TIME_STEP_MS);
         await call(s, 'GET /student/leaderboard', 'GET', `/student/leaderboard?batchCourseId=${bc}`);
       }
-      if (SYNC_MODE !== 'off') {
+      if (SYNC_MODE !== 'off' && Math.random() < MANUAL_FRACTION) {
         const ts = performance.now();
         const r = await call(s, 'POST /leetcode/request-sync', 'POST', '/leetcode/request-sync', {});
-        const o = r.status === 429 ? 'COOLDOWN(429)' : r.j?.outcome?.status ?? `HTTP ${r.status}`;
+        const o = r.status === 429 ? 'COOLDOWN(429)' : r.status === 202 ? 'QUEUED(202)' : r.j?.outcome?.status ?? `HTTP ${r.status}`;
         outcomes[o] = (outcomes[o] ?? 0) + 1;
         const ph = !outageAt ? 'before' : !restoredAt ? 'outage' : 'after';
         phaseOutcomes[ph][o] = (phaseOutcomes[ph][o] ?? 0) + 1;
@@ -178,6 +198,9 @@ console.log(`\n=== ${N} students, ${DURATION} s, profile=${PROFILE}, sync=${SYNC
 console.log('endpoint'.padEnd(34), 'n'.padStart(6), 'p50'.padStart(7), 'p95'.padStart(7), 'p99'.padStart(7), 'max'.padStart(7));
 for (const [k, a] of Object.entries(lat)) console.log(k.padEnd(34), String(a.length).padStart(6), ...[50, 95, 99].map((p) => `${pct(a, p).toFixed(0)}ms`.padStart(7)), `${Math.max(...a).toFixed(0)}ms`.padStart(7));
 const total = Object.entries(lat).filter(([k]) => k !== 'POST /auth/google').reduce((a, [, x]) => a + x.length, 0);
+const browsing = total - pollCount;
+const sortedWaits = [...capWaits].sort((a, b) => a - b);
+console.log(`achieved: ${(total / DURATION).toFixed(1)} req/s total = ${(browsing / DURATION).toFixed(1)} browsing/sync (capped at ${MAX_RPS}) + ${(pollCount / DURATION).toFixed(1)} status polls; rate-cap wait p95 ${sortedWaits.length ? sortedWaits[Math.floor(sortedWaits.length * 0.95)].toFixed(0) : 0} ms, max ${sortedWaits.length ? Math.max(...sortedWaits).toFixed(0) : 0} ms, ${capWaits.filter((w) => w > 100).length} requests waited >100 ms`);
 console.log(`throughput: ${(total / DURATION).toFixed(1)} req/s; non-2xx except intended 429: ${Object.entries(codes).filter(([k]) => !/ 2\d\d$| 429$/.test(k)).map(([k, v]) => `${k}=${v}`).join(', ') || 'none'}`);
 console.log('sync outcomes:', JSON.stringify(outcomes));
 for (const ph of ['before', 'outage', 'after']) console.log(`  ${ph.padEnd(7)} successful sync latency p50 ${phases[ph].length ? pct(phases[ph], 50).toFixed(0) : '-'} ms, p95 ${phases[ph].length ? pct(phases[ph], 95).toFixed(0) : '-'} ms (n=${phases[ph].length}); outcomes ${JSON.stringify(phaseOutcomes[ph])}`);

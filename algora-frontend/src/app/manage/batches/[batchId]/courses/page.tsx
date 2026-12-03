@@ -36,12 +36,13 @@ export default function Page() {
           </div>
         </Card>
       )}
-      <Card title="Assigned courses" flush>
+      <Card title="Assigned courses" description="Course content is shared by every batch that uses it. Access, chapter visibility and feedback are set for this batch only." flush>
         {bcs.error ? <ErrorState message={bcs.error} retry={bcs.reload} /> : !bcs.data ? <div className="p-4"><TableSkeleton /></div> : (
           <DataTable rows={bcs.data.items} rowKey={(b) => b._id}
             empty={<EmptyState title="No courses assigned" body="Assign a published course above. Students enrolled now get access automatically." />}
             columns={[
-              { key: 't', header: 'Course', cell: (b) => <Link className="font-medium text-fg hover:text-accent-fg hover:underline" href={`/manage/courses/${b.courseId._id}`}>{b.courseId.title}</Link> },
+              { key: 't', header: 'Course', cell: (b) => <Link className="font-medium text-fg hover:text-accent-fg hover:underline" href={`/manage/courses/${b.courseId._id}`} title="Opens the reusable course. Edits apply to every batch using it.">{b.courseId.title}</Link> },
+              { key: 'ca', header: 'This batch', optional: true, cell: (b) => b.status === 'ACTIVE' && <Link className="text-accent-fg hover:underline" href={`/manage/batches/${batch._id}/visibility`}>Chapter access &amp; feedback</Link> },
               { key: 'prep', header: 'Preparation', optional: true, cell: (b) => b.status === 'ACTIVE' &&
                 <Link className="text-accent-fg hover:underline" href={`/manage/ai-preparation?courseId=${b.courseId._id}`}>AI Preparation</Link> },
               { key: 's', header: 'Access in this batch', cell: (b) => <StatusBadge status={b.status} label={b.status === 'ACTIVE' ? 'Has access' : 'Access removed'} /> },

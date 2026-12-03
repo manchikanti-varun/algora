@@ -57,7 +57,11 @@ if (!['off', 'mock', 'mock-failover'].includes(SYNC_MODE)) throw new Error('LOAD
   const users = []; const links = []; const enr = [];
   for (let i = 0; i < N; i++) {
     const _id = new mongoose.Types.ObjectId();
-    users.push({ _id, googleSub: `s${i}`, email: `s${i}@load.test`, role: 'STUDENT', fullName: `Student ${i}`, rollNumber: `L${String(i).padStart(9, '0')}`, leetcodeUsername: `lc${i}` });
+    // LOAD_STEADY_INTERVAL_MIN=n starts every student already synced, with the next automatic update spread evenly over the
+    // interval (what a running bootcamp looks like), instead of a cold start where all students are due at the same time.
+    const steady = Number(process.env.LOAD_STEADY_INTERVAL_MIN ?? 0);
+    const sync = steady > 0 ? (() => { const last = new Date(Date.now() - (i / N) * steady * 60_000); return { status: 'SYNC_SUCCESS', lastSuccessAt: last, lastAttemptAt: last, nextAutoSyncAt: new Date(last.getTime() + steady * 60_000) }; })() : undefined;
+    users.push({ _id, googleSub: `s${i}`, email: `s${i}@load.test`, role: 'STUDENT', fullName: `Student ${i}`, rollNumber: `L${String(i).padStart(9, '0')}`, leetcodeUsername: `lc${i}`, ...(sync ? { sync } : {}) });
     links.push({ studentId: _id, username: `lc${i}`, usernameNorm: `lc${i}`, status: 'VERIFIED', ...m.linkFlags('VERIFIED'), challenge: 'x', verifiedAt: new Date(), consentedAt: new Date() });
     enr.push({ studentId: _id, batchId: batches[i % batches.length]._id });
     const k = 5 + (i % 20);

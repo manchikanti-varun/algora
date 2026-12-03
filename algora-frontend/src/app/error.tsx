@@ -1,6 +1,7 @@
 'use client'; // Error boundaries must be Client Components
 import { useEffect } from 'react';
-import { Button, ButtonLink } from '@/components/ui';
+import { Button } from '@/components/ui';
+import { HomeLink } from '@/components/HomeLink';
 
 export default function Error({ error, retry }: { error: unknown; retry: () => void }) {
   useEffect(() => { console.error(error); }, [error]);
@@ -11,7 +12,7 @@ export default function Error({ error, retry }: { error: unknown; retry: () => v
         <p className="mt-2 text-sm text-fg-muted">The page could not be displayed. Your data is safe. Try again, or go back home.</p>
         <div className="mt-5 flex justify-center gap-3">
           <Button onClick={() => retry()}>Try again</Button>
-          <ButtonLink href="/" variant="secondary">Home</ButtonLink>
+          <HomeLink variant="secondary" />
         </div>
       </div>
     </main>

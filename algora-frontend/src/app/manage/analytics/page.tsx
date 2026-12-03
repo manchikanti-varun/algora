@@ -15,10 +15,11 @@ import { download, errorMessage, qs } from '@/lib/api';
 import { attendancePct, localToday, type BatchAttendanceRow, type DailyRow, type LowAttendanceRow } from '@/lib/attendance';
 import { loadBatches, loadColleges, loadCourses, loadStudents } from '@/lib/options';
 
-type Tab = 'overview' | 'students' | 'batches' | 'courses' | 'chapters' | 'problems' | 'colleges' | 'attendance';
+type Tab = 'overview' | 'students' | 'batches' | 'courses' | 'chapters' | 'problems' | 'completion' | 'colleges' | 'attendance';
 const TABS: { key: Tab; label: string }[] = [
   { key: 'overview', label: 'Overview' }, { key: 'students', label: 'Students' }, { key: 'batches', label: 'Batches' },
   { key: 'courses', label: 'Courses' }, { key: 'chapters', label: 'Chapters' }, { key: 'problems', label: 'Problems' },
+  { key: 'completion', label: 'Completion & sync' },
   { key: 'colleges', label: 'Colleges' }, { key: 'attendance', label: 'Attendance' },
 ];
 const isTab = (v: string): v is Tab => TABS.some((t) => t.key === v);
@@ -111,6 +112,7 @@ export default function Page() {
       {tab === 'courses' && <CoursesView f={f} set={set} scope={scope} exp={exp} report={report} busy={busy} pickCourse={pickCourse} pickBatch={pickBatch} pickCollege={pickCollege} page={page} setPage={setPage} />}
       {tab === 'chapters' && <ChaptersView f={f} set={set} scope={scope} exp={exp} report={report} busy={busy} pickCourse={pickCourse} pickBatch={pickBatch} pickCollege={pickCollege} page={page} setPage={setPage} />}
       {tab === 'problems' && <ProblemsView f={f} set={set} scope={scope} exp={exp} report={report} busy={busy} pickCourse={pickCourse} pickBatch={pickBatch} pickCollege={pickCollege} page={page} setPage={setPage} />}
+      {tab === 'completion' && <CompletionView f={f} set={set} scope={scope} exp={exp} report={report} busy={busy} pickCourse={pickCourse} pickBatch={pickBatch} pickCollege={pickCollege} page={page} setPage={setPage} />}
       {tab === 'colleges' && <CollegesView f={f} set={set} scope={scope} exp={exp} report={report} busy={busy} pickCollege={pickCollege} pickBatch={pickBatch} pickCourse={pickCourse} page={page} setPage={setPage} />}
       {tab === 'attendance' && <AttendanceView f={f} set={set} attendanceScope={attendanceScope} attendanceExport={attendanceExport} busy={busy} exp={exp} report={report} />}
     </div>
@@ -516,6 +518,59 @@ function ChaptersView({ f, set, exp, report, busy, pickCourse, page, setPage }: 
   );
 }
 
+// ---------------------------------------------------------------------------------------------------------------- completion
+interface CompletionItem {
+  batchCourseId: string; batch: string; course: string; students: number; problemCount: number; completedAll: number;
+  solves: { total: number; withSubmissionDate: number };
+  sync: { linked: number; missingLink: number; neverSynced: number; stale: number; possibleGap: number; failing: number; queuedOrDelayed: number };
+  daily: { day: string; newSolves: number; cumulativeSolves: number; completionPct: number | null }[];
+  chapters: { chapterId: string; chapter: string; problems: number; students: number; completedStudents: number }[];
+  problems: { slug: string; problem: string; difficulty: 'EASY' | 'MEDIUM' | 'HARD'; students: number; completed: number }[];
+}
+const ofN = (n: number, total: number) => `${n} of ${total}`;
+function CompletionView({ f, set, pickCourse }: ViewProps) {
+  const d = useApi<{ days: number; items: CompletionItem[] }>(`/analytics/completion${qs({ batchId: f.batchId, courseId: f.courseId, collegeId: f.collegeId })}`);
+  return (
+    <>
+      <FilterBar>
+        <Combobox label="Batch" value={f.batchId} onChange={(v) => set({ batchId: v })} load={loadBatches} emptyLabel="All batches" />
+        <Combobox label="Course" value={f.courseId} onChange={pickCourse} load={loadCourses} placeholder="Search courses" emptyLabel="All courses" />
+      </FilterBar>
+      {d.error ? <ErrorState message={d.error} retry={d.reload} /> : !d.data ? <TableSkeleton /> : !d.data.items.length
+        ? <EmptyState title="No batch-courses in scope" body="Completion appears for the batches you can access once a course is assigned." />
+        : d.data.items.map((c) => (
+          <Card key={c.batchCourseId} title={`${c.batch} · ${c.course}`} description={`Solves are dated by LeetCode submission time when available (${c.solves.withSubmissionDate} of ${c.solves.total}), otherwise by when Algora verified them.`}>
+            <div className="space-y-5">
+              <Grid cols={4}>
+                <StatCard label="Completed every problem" value={ofN(c.completedAll, c.students)} />
+                <StatCard label="LeetCode linked" value={ofN(c.sync.linked, c.students)} tone={c.sync.missingLink ? 'warn' : 'default'} hint={`${c.sync.missingLink} missing a link`} />
+                <StatCard label="Stale or never synced" value={c.sync.stale + c.sync.neverSynced} tone={c.sync.stale + c.sync.neverSynced ? 'warn' : 'default'} hint={`${c.sync.stale} overdue · ${c.sync.neverSynced} never synced`} />
+                <StatCard label="Gap-flagged or failing" value={c.sync.possibleGap + c.sync.failing} tone={c.sync.possibleGap + c.sync.failing ? 'warn' : 'default'} hint={`${c.sync.possibleGap} possible gaps · ${c.sync.failing} failing · ${c.sync.queuedOrDelayed} queued`} />
+              </Grid>
+              <div>
+                <h3 className="mb-2 text-sm font-semibold">Completion by day · last {d.data!.days} days</h3>
+                {!c.daily.length ? <p className="text-sm text-fg-muted">No verified solves in this period.</p>
+                  : <BarList items={c.daily.map((x) => ({ key: x.day, label: x.day, value: x.newSolves, sub: `${x.cumulativeSolves} solves · ${x.completionPct ?? '—'}% of assigned work` }))} format={(n) => `+${n}`} />}
+              </div>
+              <DataTable rows={c.chapters} rowKey={(r) => r.chapterId} caption="Completion by chapter" empty={<EmptyState compact title="No visible chapters" />}
+                columns={[
+                  { key: 'ch', header: 'Chapter', cell: (r) => r.chapter },
+                  { key: 'p', header: 'Problems', cell: (r) => <span className="tabular-nums">{r.problems}</span> },
+                  { key: 'c', header: 'Completed chapter', cell: (r) => <span className="tabular-nums">{ofN(r.completedStudents, r.students)}</span> },
+                  { key: 'pct', header: 'Share', className: 'min-w-36', cell: (r) => <ProgressBar value={r.students ? (r.completedStudents / r.students) * 100 : null} size="sm" label="Chapter completion" /> },
+                ]} />
+              <DataTable rows={[...c.problems].sort((a, b) => a.completed - b.completed)} rowKey={(r) => r.slug} caption="Completion by problem (lowest first)" empty={<EmptyState compact title="No visible problems" />}
+                columns={[
+                  { key: 'pr', header: 'Problem', cell: (r) => r.problem },
+                  { key: 'd', header: 'Difficulty', cell: (r) => <DifficultyBadge d={r.difficulty} /> },
+                  { key: 'c', header: 'Completed', cell: (r) => <span className="tabular-nums">{ofN(r.completed, r.students)}</span> },
+                ]} />
+            </div>
+          </Card>
+        ))}
+    </>
+  );
+}
 // ---------------------------------------------------------------------------------------------------------------- problems
 function ProblemsView({ f, set, exp, report, busy, pickCourse, page, setPage }: ViewProps) {
   const course = useApi<CourseDetail>(f.courseId ? `/courses/${f.courseId}` : null);

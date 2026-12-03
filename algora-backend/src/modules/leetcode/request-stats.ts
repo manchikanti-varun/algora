@@ -14,7 +14,9 @@ export async function recordUpstreamRequest(outcome: RequestOutcome, latencyMs: 
   try { await LeetcodeRequestStat.updateOne({ _id: minuteKey(at) }, { $setOnInsert: { at: minute }, $inc: inc }, { upsert: true }); }
   catch (e) { log.warn('request stat write failed', { error: e }); }
 }
-export interface RequestStatsSummary { lastMinute: number; lastHour: number; today: number; ok: number; rateLimited: number; accessDenied: number; failed: number; avgLatencyMs: number | null }
+export interface RequestStatsSummary { lastMinute: number; lastHour: number; today: number; ok: number; rateLimited: number; accessDenied: number; failed: number; avgLatencyMs: number | null;
+  /** Actual outbound requests per UTC minute over the last 60 minutes (minutes without requests are omitted). */
+  perMinute: { at: Date; requests: number; ok: number; rateLimited: number; accessDenied: number; failed: number }[] }
 /** Totals for the dashboard. "Today" is the current day in the bootcamp timezone. */
 export async function requestStats(now = new Date()): Promise<RequestStatsSummary> {
   const tz = env.LEETCODE_TZ_OFFSET_MIN * 60_000;
@@ -26,5 +28,7 @@ export async function requestStats(now = new Date()): Promise<RequestStatsSummar
   return {
     lastMinute: sum(new Date(now.getTime() - 60_000)), lastHour: sum(new Date(now.getTime() - 3_600_000)), today: total.n,
     ok: total.ok, rateLimited: total.rl, accessDenied: total.ad, failed: total.f, avgLatencyMs: total.n ? Math.round(total.lat / total.n) : null,
+    perMinute: rows.filter((r) => r.at >= new Date(now.getTime() - 3_600_000)).sort((a, b) => a.at.getTime() - b.at.getTime())
+      .map((r) => ({ at: r.at, requests: r.requests ?? 0, ok: r.ok ?? 0, rateLimited: r.rateLimited ?? 0, accessDenied: r.accessDenied ?? 0, failed: r.failed ?? 0 })),
   };
 }

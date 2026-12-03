@@ -9,10 +9,12 @@ const choices = [
 ];
 
 import { PageTitle } from '@/components/PageTitle';
+import { RedirectSignedIn } from '@/components/RedirectSignedIn';
 export default function Home() {
   return (
     <main className="relative grid min-h-screen place-items-center bg-canvas p-6">
       <PageTitle title="Welcome" />
+      <RedirectSignedIn />
       <div className="absolute right-4 top-4"><ThemePicker /></div>
       <div className="w-full max-w-lg">
         <div className="mb-8 text-center">
