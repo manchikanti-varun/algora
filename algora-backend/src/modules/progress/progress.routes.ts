@@ -7,7 +7,7 @@ import { BatchCourse, Setting } from '../../models';
 import { audit } from '../audit/audit';
 import { loadBatchFor } from '../access';
 import { batchBoard, batchCourseBoard, courseBoard, paginate } from './progress.service';
-import { getScoring, scoringSchema } from './scoring';
+import { clearScoringCache, getScoring, scoringSchema } from './scoring';
 
 export const settingsRouter = Router();
 settingsRouter.use(requireAuth, requireRole('SUPER_ADMIN', 'TRAINER'));
@@ -16,6 +16,7 @@ settingsRouter.put('/scoring', async (req, res) => {
   if (req.user!.role !== 'SUPER_ADMIN') throw forbidden();
   const value = parse(scoringSchema, req.body);
   await Setting.updateOne({ _id: 'scoring' }, { $set: { value, updatedBy: req.user!._id } }, { upsert: true });
+  clearScoringCache();
   await audit(req, 'settings.scoring', { type: 'Setting', id: 'scoring' }, value);
   res.json(value);
 });

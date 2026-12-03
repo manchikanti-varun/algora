@@ -31,6 +31,8 @@ export async function stopDb() {
 }
 export async function resetDb() {
   (await import('../src/modules/progress/progress.service.js')).clearBoardCache();
+  (await import('../src/modules/progress/course-content.js')).clearCourseContentCache();
+  (await import('../src/modules/progress/scoring.js')).clearScoringCache();
   (await import('../src/modules/leetcode/integration-settings.js')).invalidateSettings();
   const cols = await mongoose.connection.db!.collections();
   await Promise.all(cols.map((c) => c.deleteMany({})));

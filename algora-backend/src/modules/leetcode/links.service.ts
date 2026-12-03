@@ -133,7 +133,10 @@ export async function withdrawConsent(studentId: Id, transaction?: ClientSession
 }
 
 export async function linkView(studentId: Id) {
-  const current = await LeetcodeLink.findOne({ studentId, isCurrent: true }).lean();
+  return linkViewFrom(await LeetcodeLink.findOne({ studentId, isCurrent: true }).lean());
+}
+/** Student-facing view of an already loaded current link (or null). */
+export function linkViewFrom(current: { status: string; consentedAt?: Date | null; username: string; linkedAt?: Date | null; createdAt?: Date | null } | null | undefined) {
   const linked = !!current?.consentedAt && (current.status === 'LINKED' || current.status === 'VERIFIED');
   const state = linked ? 'LINKED' : current ? 'CONSENT_WITHDRAWN' : 'UNLINKED';
   return {

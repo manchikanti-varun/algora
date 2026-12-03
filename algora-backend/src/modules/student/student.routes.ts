@@ -5,7 +5,6 @@ import { notFound, parse } from '../../lib/errors';
 import { measureRequestPart, type RequestTimings } from '../../lib/request-timings';
 import { objectId } from '../../lib/validate';
 import { requireAuth, requireRole } from '../../middleware/auth';
-import { BatchChapterAccess, CatalogProblem, Chapter, Problem } from '../../models';
 import { studentContexts } from './contexts';
 import { ownRequestsRouter, submitLinkRequest, submitProfileRequest } from './requests';
 import { objectId as _oid, pagination as _pg } from '../../lib/validate';
@@ -14,8 +13,9 @@ import { audit } from '../audit/audit';
 import { getScoring } from '../progress/scoring';
 import { buildDashboard, verifiedHistory } from '../progress/dashboard';
 import { linkView, withdrawConsent } from '../leetcode/links.service';
-import { countableEvidence, purgeStudentLeetcodeData } from '../leetcode/evidence.repository';
-import { batchCourseBoard, cachedBoard, clearBoardCache, paginate, scopeProblems, visibleContent } from '../progress/progress.service';
+import { currentLinkWithEvidence, purgeStudentLeetcodeData } from '../leetcode/evidence.repository';
+import { batchCourseBoard, cachedBoard, clearBoardCache, contentFor, paginate, scopeProblems } from '../progress/progress.service';
+import { courseContent } from '../progress/course-content';
 import { studentAi } from '../ai/student.routes';
 import { batchAiAvailable, practice } from '../ai/context';
 import { configuredProvider, settings } from '../ai/runtime';
@@ -32,12 +32,14 @@ studentRouter.use('/ai', studentAi);
 studentRouter.get('/courses', async (req, res) => {
   const timings: RequestTimings = {};
   res.locals.requestTimings = timings;
-  const ctxs = await measureRequestPart(timings, 'courses.contexts', () => studentContexts(req.user!._id, timings, 'courses.context'));
+  const ctxs = await measureRequestPart(timings, 'courses.contexts', () =>
+    studentContexts(req.user!._id, timings, 'courses.context', { visibility: true }));
   if (!ctxs.length) return void res.json({ items: [] });
-  const [contents, evidence] = await Promise.all([
-    Promise.all(ctxs.map(({ bc }, index) => visibleContent(bc._id, bc.courseId, timings, `courses.content${index}`))),
-    measureRequestPart(timings, 'courses.evidence', () => countableEvidence(req.user!._id)),
+  const [courses, { evidence }] = await Promise.all([
+    Promise.all(ctxs.map(({ bc }, index) => measureRequestPart(timings, `courses.content${index}`, () => courseContent(bc.courseId)))),
+    measureRequestPart(timings, 'courses.evidence', () => currentLinkWithEvidence(req.user!._id)),
   ]);
+  const contents = ctxs.map((ctx, index) => contentFor(courses[index], (ctx.visible ?? []).map((v) => v.chapterId)));
   const verified = new Set(evidence.map((item) => item.slug));
   const items = ctxs.map(({ bc, course, batchName }, index) => {
     const content = contents[index];
@@ -59,24 +61,22 @@ studentRouter.get('/chapters/:chapterId', async (req, res) => {
   const { batchCourseId } = parse(z.object({ batchCourseId: objectId }), req.query);
   const timings: RequestTimings = {};
   res.locals.requestTimings = timings;
+  // Enrollment and chapter visibility are read fresh in one aggregate; chapter and problem content is shared and cached.
   const ctx = (await measureRequestPart(timings, 'chapter.contexts', () =>
-    studentContexts(req.user!._id, timings, 'chapter.context'))).find((c) => String(c.bc._id) === batchCourseId);
+    studentContexts(req.user!._id, timings, 'chapter.context', { visibility: true }))).find((c) => String(c.bc._id) === batchCourseId);
   if (!ctx) throw notFound('Chapter not found');
-  const [chapter, visibleAccess] = await Promise.all([
-    measureRequestPart(timings, 'chapter.metadata', async () =>
-      Chapter.findOne({ _id: chapterId, courseId: ctx.bc.courseId, status: 'ACTIVE' }).lean()),
-    measureRequestPart(timings, 'chapter.visibleAccess', async () =>
-      BatchChapterAccess.find({ batchCourseId, isVisible: true }, 'chapterId studentAiEnabled').lean()),
-  ]);
+  const visibleAccess = ctx.visible ?? [];
   const visible = visibleAccess.find((access) => String(access.chapterId) === chapterId);
+  const content = visible ? await measureRequestPart(timings, 'chapter.content', () => courseContent(ctx.bc.courseId)) : null;
+  const chapter = content?.chapterById.get(chapterId);
   // Same 404 for "does not exist", "not enrolled" and "hidden": hidden content is indistinguishable from absent.
   if (!chapter || !visible) throw notFound('Chapter not found');
   res.set('Cache-Control', 'no-store');
-  const [problems, evidence, scoring, aiEnabled, history, siblings] = await Promise.all([
-    measureRequestPart(timings, 'chapter.problems', async () =>
-      Problem.find({ chapterId, status: 'ACTIVE' }, 'title url slug difficulty order catalogId')
-        .sort({ order: 1, _id: 1 }).populate<{ catalogId?: { problemNumber?: number; topics: string[] } | null }>('catalogId', 'problemNumber topics').lean()),
-    measureRequestPart(timings, 'chapter.evidence', () => countableEvidence(req.user!._id)),
+  const problems = content!.problemsByChapter.get(chapterId) ?? [];
+  const visibleIds = new Set(visibleAccess.map((access) => String(access.chapterId)));
+  const siblings = content!.chapters.filter((c) => visibleIds.has(String(c._id)));
+  const [{ evidence }, scoring, aiEnabled, history] = await Promise.all([
+    measureRequestPart(timings, 'chapter.evidence', () => currentLinkWithEvidence(req.user!._id)),
     measureRequestPart(timings, 'chapter.scoringConfig', () => getScoring()),
     measureRequestPart(timings, 'chapter.aiConfig', async () => visible.studentAiEnabled === true ? Promise.all([
       settings('STUDENT_MENTOR'), AiBatch.findById(String(ctx.bc.batchId)).lean(),
@@ -84,24 +84,17 @@ studentRouter.get('/chapters/:chapterId', async (req, res) => {
       mentor.enabled && batchAiAvailable(controls, String(ctx.bc.courseId))) : false),
     measureRequestPart(timings, 'chapter.aiHistory', async () =>
       AiConversation.distinct('problemId', { workload: 'STUDENT_MENTOR', userId: String(req.user!._id), batchCourseId, chapterId, expiresAt: { $gt: new Date() } })),
-    measureRequestPart(timings, 'chapter.siblings', async () =>
-      Chapter.find({ _id: { $in: visibleAccess.map((access) => access.chapterId) }, courseId: ctx.bc.courseId, status: 'ACTIVE' }, 'title order').sort({ order: 1 }).lean()),
   ]);
-  const historyIds = new Set(history);
-  const unlinked = problems.filter((problem) => !problem.catalogId).map((problem) => problem.slug);
-  const catalogMatches = unlinked.length ? await measureRequestPart(timings, 'chapter.catalog', async () =>
-    CatalogProblem.find({ platform: 'leetcode', slug: { $in: unlinked } }, 'slug problemNumber topics').lean()) : [];
-  const catalogBySlug = new Map(catalogMatches.map((item) => [item.slug, item]));
+  const historyIds = new Set(history.map(String));
   const ev = new Map(evidence.map((e) => [e.slug, e]));
   // Navigation only between VISIBLE chapters.
   const idx = siblings.findIndex((c) => String(c._id) === chapterId);
   res.json({
     chapter: { _id: chapter._id, title: chapter.title, description: chapter.description, studentAiEnabled: visible.studentAiEnabled === true, aiEnabled },
     course: { _id: ctx.course._id, title: ctx.course.title }, batchName: ctx.batchName,
-    problems: problems.map(({ catalogId, ...p }) => {
+    problems: problems.map(({ catalogEligible, problemNumber, topics, ...p }) => {
       const e = ev.get(p.slug);
-      const metadata = catalogId ?? catalogBySlug.get(p.slug);
-      return { ...p, catalogEligible: !!metadata, hasAiHistory: historyIds.has(String(p._id)), problemNumber: metadata?.problemNumber ?? null, topics: metadata?.topics ?? [], points: scoring[p.difficulty], verified: !!e, evidence: e ? { firstVerifiedAt: e.firstVerifiedAt ?? null, lastVerifiedAt: e.lastVerifiedAt ?? null, earliestObservedSolvedAt: e.earliestObservedSolvedAt ?? null, latestObservedSolvedAt: e.latestObservedSolvedAt ?? null } : null };
+      return { ...p, catalogEligible, hasAiHistory: historyIds.has(String(p._id)), problemNumber, topics, points: scoring[p.difficulty], verified: !!e, evidence: e ? { firstVerifiedAt: e.firstVerifiedAt ?? null, lastVerifiedAt: e.lastVerifiedAt ?? null, earliestObservedSolvedAt: e.earliestObservedSolvedAt ?? null, latestObservedSolvedAt: e.latestObservedSolvedAt ?? null } : null };
     }),
     prev: idx > 0 ? { _id: siblings[idx - 1]._id, title: siblings[idx - 1].title } : null,
     next: idx >= 0 && idx < siblings.length - 1 ? { _id: siblings[idx + 1]._id, title: siblings[idx + 1].title } : null,
@@ -120,7 +113,7 @@ studentRouter.get('/dashboard', async (req, res) => {
   // Throttled activity marker used by the sync scheduler. Does not trigger a sync.
   const last = req.user!.sync?.lastActiveAt;
   const [d, previousPractice] = await Promise.all([
-    buildDashboard(uid, batchCourseId, timings),
+    buildDashboard(req.user!, batchCourseId, timings),
     measureRequestPart(timings, 'dashboard.practice', () => practice(req.user!)),
     !last || Date.now() - last.getTime() > 5 * 60_000
       ? measureRequestPart(timings, 'dashboard.activityMarker', async () =>
@@ -139,7 +132,7 @@ studentRouter.get('/progress', async (req, res) => {
     }
     return void res.json({ history: await verifiedHistory(req.user!._id) });
   }
-  const [d, history] = await Promise.all([buildDashboard(req.user!._id, batchCourseId), verifiedHistory(req.user!._id)]);
+  const [d, history] = await Promise.all([buildDashboard(req.user!, batchCourseId), verifiedHistory(req.user!._id)]);
   if (batchCourseId && !d.selected) throw notFound('Context not found');
   res.json({ selected: d.selected, chapters: d.chapters, difficulty: d.difficulty, sync: d.sync, history });
 });

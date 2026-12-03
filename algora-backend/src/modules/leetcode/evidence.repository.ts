@@ -1,4 +1,4 @@
-import type { ClientSession, Types } from 'mongoose';
+import type { ClientSession, PipelineStage, Types } from 'mongoose';
 import { env } from '../../config/env';
 import { COUNTING_LINK_STATUSES, COUNTING_SOURCES, EvidenceConflict, LeetcodeLink, ObservedSubmission, SolveEvidence } from '../../models';
 import type { AcceptedSubmission } from './leetcode.types';
@@ -96,6 +96,43 @@ export async function verifiedLinkIds(studentIds: (Types.ObjectId | string)[]): 
     'studentId',
   ).lean();
   return new Map(links.map((l) => [String(l.studentId), l._id]));
+}
+
+export interface CountableEvidence {
+  slug: string; linkId: Types.ObjectId; firstVerifiedAt?: Date | null; lastVerifiedAt?: Date | null;
+  earliestObservedSolvedAt?: Date | null; latestObservedSolvedAt?: Date | null;
+}
+export interface CurrentLinkDoc { _id: Types.ObjectId; studentId: Types.ObjectId; status: string; consentedAt?: Date | null; username: string; linkedAt?: Date | null; createdAt?: Date | null }
+/**
+ * One query for a student's current link and the evidence that counts for it. Same rules as verifiedLinkIds() plus
+ * countableEvidence(): the link must be current, in a counting status and consented; evidence must be VERIFIED, from a
+ * counting source and belong to that link. Evidence is read fresh on every call (never cached).
+ */
+export async function currentLinkWithEvidence(studentId: Types.ObjectId): Promise<{ link: CurrentLinkDoc | null; evidence: CountableEvidence[] }> {
+  const [row] = await LeetcodeLink.aggregate<CurrentLinkDoc & { evidence: CountableEvidence[] }>(linkEvidencePipeline(studentId));
+  if (!row) return { link: null, evidence: [] };
+  const { evidence, ...link } = row;
+  const counts = (COUNTING_LINK_STATUSES as readonly string[]).includes(link.status) && link.consentedAt instanceof Date;
+  return { link, evidence: counts ? evidence : [] };
+}
+
+/** The currentLinkWithEvidence() pipeline (exported for explain() checks). */
+export function linkEvidencePipeline(studentId: Types.ObjectId): PipelineStage[] {
+  return [
+    { $match: { studentId, isCurrent: true } },
+    { $limit: 1 },
+    {
+      $lookup: {
+        from: SolveEvidence.collection.name,
+        let: { linkId: '$_id' },
+        pipeline: [
+          { $match: { studentId, status: 'VERIFIED', source: { $in: countingSources() }, $expr: { $eq: ['$linkId', '$$linkId'] } } },
+          { $project: { _id: 0, slug: 1, linkId: 1, firstVerifiedAt: 1, lastVerifiedAt: 1, earliestObservedSolvedAt: 1, latestObservedSolvedAt: 1 } },
+        ],
+        as: 'evidence',
+      },
+    },
+  ];
 }
 
 /** Evidence that counts for a student: VERIFIED, counting source, and belonging to the student's currently linked account. */

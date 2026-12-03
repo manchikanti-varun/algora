@@ -1,18 +1,25 @@
 import type { Types } from 'mongoose';
 import { measureRequestPart, type RequestTimings } from '../../lib/request-timings';
-import { BatchCourse, SolveEvidence, User } from '../../models';
-import { countingSources, verifiedLinkIds } from '../leetcode/evidence.repository';
-import { linkView } from '../leetcode/links.service';
+import { BatchCourse, SolveEvidence, type UserDoc } from '../../models';
+import { countingSources, currentLinkWithEvidence, verifiedLinkIds } from '../leetcode/evidence.repository';
+import { linkViewFrom } from '../leetcode/links.service';
 import { studentContexts } from '../student/contexts';
-import { batchBoard, batchCourseBoard, cachedBoard, scopeProblems, scoreStudents, visibleContent } from './progress.service';
+import { courseContent } from './course-content';
+import { batchBoard, batchCourseBoard, cachedBoard, contentFor, scopeProblems, scoreFromEvidence } from './progress.service';
 import { getScoring } from './scoring';
 
-export async function buildDashboard(studentId: Types.ObjectId, batchCourseId?: string, timings?: RequestTimings) {
-  const [ctxs, user, link] = await Promise.all([
-    measureRequestPart(timings, 'dashboard.contexts', () => studentContexts(studentId, timings, 'dashboard.context')),
-    measureRequestPart(timings, 'dashboard.user', async () => User.findById(studentId, 'sync leetcodeUsername').lean()),
-    measureRequestPart(timings, 'dashboard.link', () => linkView(studentId)),
+/**
+ * Student dashboard. `user` is the document requireAuth already loaded and re-validated for this request.
+ * Fresh reads: enrollment + chapter visibility (one aggregate) and the current link with its countable evidence (one
+ * aggregate). Shared course content, scoring and the batch-course board come from per-replica caches.
+ */
+export async function buildDashboard(user: Pick<UserDoc, '_id' | 'sync' | 'leetcodeUsername'>, batchCourseId?: string, timings?: RequestTimings) {
+  const studentId = user._id;
+  const [ctxs, current] = await Promise.all([
+    measureRequestPart(timings, 'dashboard.contexts', () => studentContexts(studentId, timings, 'dashboard.context', { visibility: true })),
+    measureRequestPart(timings, 'dashboard.linkEvidence', () => currentLinkWithEvidence(studentId)),
   ]);
+  const link = linkViewFrom(current.link);
   const contexts = ctxs.map((c) => ({ batchCourseId: String(c.bc._id), batchId: String(c.bc.batchId), batchName: c.batchName, courseId: String(c.course._id), courseTitle: c.course.title }));
   const ctx = ctxs.find((c) => String(c.bc._id) === batchCourseId) ?? (batchCourseId ? null : ctxs[0]);
   const sync = {
@@ -21,16 +28,14 @@ export async function buildDashboard(studentId: Types.ObjectId, batchCourseId?: 
   };
   if (!ctx) return { contexts, selected: null, sync, summary: null, chapters: [], difficulty: null };
 
-  const [content, scoring] = await Promise.all([
-    visibleContent(ctx.bc._id, ctx.bc.courseId, timings, 'dashboard.content'),
+  const [course, scoring, bcBoard] = await Promise.all([
+    measureRequestPart(timings, 'dashboard.content', () => courseContent(ctx.bc.courseId)),
     measureRequestPart(timings, 'dashboard.scoringConfig', () => getScoring()),
-  ]);
-  const scope = scopeProblems([content]);
-  const [scores, bcBoard] = await Promise.all([
-    measureRequestPart(timings, 'dashboard.studentScore', () => scoreStudents([studentId], scope, scoring)),
     measureRequestPart(timings, 'dashboard.batchBoard', () => cachedBoard(`bc:${ctx.bc._id}`, () => batchCourseBoard(String(ctx.bc._id)))),
   ]);
-  const score = scores.get(String(studentId))!;
+  const content = contentFor(course, (ctx.visible ?? []).map((v) => v.chapterId));
+  const scope = scopeProblems([content]);
+  const score = scoreFromEvidence(studentId, current.evidence, scope, scoring);
   const total = { EASY: 0, MEDIUM: 0, HARD: 0 };
   for (const p of scope.values()) total[p.difficulty]++;
 

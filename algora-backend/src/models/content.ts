@@ -1,4 +1,14 @@
 import { Schema, model, Types } from 'mongoose';
+import { bumpContentVersion } from '../lib/content-version';
+/** Every write to cached course content invalidates this replica's content cache (see lib/content-version). */
+const CONTENT_WRITES = ['save', 'updateOne', 'updateMany', 'findOneAndUpdate', 'findOneAndDelete', 'findOneAndReplace',
+  'replaceOne', 'deleteOne', 'deleteMany', 'insertMany', 'bulkWrite'] as const;
+function watchContent(schema: Schema) {
+  for (const hook of CONTENT_WRITES) {
+    schema.pre(hook as 'save', function noop() { bumpContentVersion(); });
+    schema.post(hook as 'save', function noop() { bumpContentVersion(); });
+  }
+}
 
 const oid = (ref: string, required = true) => ({ type: Types.ObjectId, ref, required });
 
@@ -28,6 +38,7 @@ const chapterSchema = new Schema(
   { timestamps: true },
 );
 chapterSchema.index({ courseId: 1, status: 1, order: 1 });
+watchContent(chapterSchema);
 export const Chapter = model('Chapter', chapterSchema, 'chapters');
 
 const catalogSchema = new Schema(
@@ -52,6 +63,7 @@ catalogSchema.index({ problemNumber: 1 }, { unique: true, partialFilterExpressio
 catalogSchema.index({ titleKey: 1 });
 catalogSchema.index({ topics: 1 });
 catalogSchema.index({ difficulty: 1, isPremium: 1 });
+watchContent(catalogSchema);
 export const CatalogProblem = model('CatalogProblem', catalogSchema, 'problem_catalog');
 
 const problemSchema = new Schema(
@@ -72,6 +84,7 @@ const problemSchema = new Schema(
 problemSchema.index({ chapterId: 1, slug: 1 }, { unique: true, partialFilterExpression: { status: 'ACTIVE' } });
 problemSchema.index({ chapterId: 1, status: 1, order: 1 });
 problemSchema.index({ courseId: 1, slug: 1 });
+watchContent(problemSchema);
 export const Problem = model('Problem', problemSchema, 'problems');
 
 const bcSchema = new Schema(

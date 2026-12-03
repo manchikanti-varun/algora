@@ -1,46 +1,42 @@
 import type { Types } from 'mongoose';
 import { measureRequestPart, type RequestTimings } from '../../lib/request-timings';
-import { BatchChapterAccess, BatchCourse, Batch, Chapter, Enrollment, Problem, SolveEvidence, User } from '../../models';
+import { BatchChapterAccess, BatchCourse, Batch, Enrollment, SolveEvidence, User } from '../../models';
 import { countingSources, verifiedLinkIds } from '../leetcode/evidence.repository';
 import { getScoring, type Scoring } from './scoring';
+import { courseContent, type CourseContent } from './course-content';
 
 type Diff = 'EASY' | 'MEDIUM' | 'HARD';
 export interface ScopeProblem { slug: string; difficulty: Diff; title: string; url?: string }
 export interface ChapterInfo { chapterId: string; title: string; order: number; problems: ScopeProblem[] }
 
-/** Chapters and problems currently visible for a batch-course. Missing access record = hidden. Distinct by slug within each chapter. */
+/**
+ * Chapters and problems currently visible for a batch-course. Missing access record = hidden. Distinct by slug within each
+ * chapter. Visibility is read fresh; the published chapter/problem content comes from the shared course-content cache.
+ */
 export async function visibleContent(
   batchCourseId: Types.ObjectId | string,
   courseId: Types.ObjectId | string,
   timings?: RequestTimings,
   timingPrefix = 'content',
 ): Promise<ChapterInfo[]> {
-  const [vis, courseChapters] = await Promise.all([
+  const [vis, content] = await Promise.all([
     measureRequestPart(timings, `${timingPrefix}.access`, async () =>
       BatchChapterAccess.find({ batchCourseId, isVisible: true }, 'chapterId').lean()),
-    measureRequestPart(timings, `${timingPrefix}.chapters`, async () =>
-      Chapter.find({ courseId, status: 'ACTIVE' }, '_id title order').sort({ order: 1 }).lean()),
+    measureRequestPart(timings, `${timingPrefix}.course`, () => courseContent(courseId)),
   ]);
-  const visibleIds = new Set(vis.map((v) => String(v.chapterId)));
-  const chapters = courseChapters.filter((chapter) => visibleIds.has(String(chapter._id)));
-  const problems = await measureRequestPart(timings, `${timingPrefix}.problems`, async () =>
-    Problem.find(
-      { chapterId: { $in: chapters.map((c) => c._id) }, status: 'ACTIVE' },
-      'chapterId slug difficulty title url order',
-    ).sort({ order: 1 }).lean());
-  const byChapter = new Map<string, Map<string, ScopeProblem>>();
-  for (const p of problems) {
-    const chapterId = String(p.chapterId);
-    let entries = byChapter.get(chapterId);
-    if (!entries) byChapter.set(chapterId, entries = new Map());
-    if (!entries.has(p.slug)) entries.set(p.slug, { slug: p.slug, difficulty: p.difficulty as Diff, title: p.title, url: p.url });
-  }
-  return chapters.map((c) => {
-    const chapterId = String(c._id);
-    return { chapterId, title: c.title, order: c.order, problems: [...(byChapter.get(chapterId)?.values() ?? [])] };
+  return contentFor(content, vis.map((v) => v.chapterId));
+}
+/** Visible chapters of cached course content, in chapter order. visibleChapterIds must come from a fresh visibility read. */
+export function contentFor(content: CourseContent, visibleChapterIds: (Types.ObjectId | string)[]): ChapterInfo[] {
+  const visibleIds = new Set(visibleChapterIds.map(String));
+  return content.chapters.filter((chapter) => visibleIds.has(String(chapter._id))).map((c) => {
+    const entries = new Map<string, ScopeProblem>();
+    for (const p of content.problemsByChapter.get(String(c._id)) ?? []) {
+      if (!entries.has(p.slug)) entries.set(p.slug, { slug: p.slug, difficulty: p.difficulty, title: p.title, url: p.url });
+    }
+    return { chapterId: String(c._id), title: c.title, order: c.order, problems: [...entries.values()] };
   });
 }
-
 /** A ranking scope counts each unique slug once. If a slug appears with different difficulties, the first (by chapter/problem order) wins. */
 export function scopeProblems(chapterSets: ChapterInfo[][]): Map<string, ScopeProblem> {
   const m = new Map<string, ScopeProblem>();
@@ -74,15 +70,26 @@ export async function scoreStudents(studentIds: Types.ObjectId[], scope: Map<str
   for (const e of ev) {
     const sid = String(e.studentId);
     if (String(links.get(sid)) !== String(e.linkId)) continue;
-    const s = out.get(sid)!;
-    if (s.solved.has(e.slug)) continue; // each unique problem counts once
-    s.solved.add(e.slug);
-    if (e.lastVerifiedAt && (!s.lastVerifiedAt || e.lastVerifiedAt > s.lastVerifiedAt)) s.lastVerifiedAt = e.lastVerifiedAt;
-    const d = scope.get(e.slug)!.difficulty;
-    if (d === 'EASY') s.easy++; else if (d === 'MEDIUM') s.medium++; else s.hard++;
-    s.points += sc[d];
+    addEvidence(out.get(sid)!, e, scope, sc);
   }
   return out;
+}
+function addEvidence(s: StudentScore, e: { slug: string; lastVerifiedAt?: Date | null }, scope: Map<string, ScopeProblem>, sc: Scoring) {
+  const problem = scope.get(e.slug);
+  if (!problem || s.solved.has(e.slug)) return; // outside the scope, or already counted: each unique problem counts once
+  s.solved.add(e.slug);
+  if (e.lastVerifiedAt && (!s.lastVerifiedAt || e.lastVerifiedAt > s.lastVerifiedAt)) s.lastVerifiedAt = e.lastVerifiedAt;
+  if (problem.difficulty === 'EASY') s.easy++; else if (problem.difficulty === 'MEDIUM') s.medium++; else s.hard++;
+  s.points += sc[problem.difficulty];
+}
+/**
+ * One student's score from evidence already loaded with currentLinkWithEvidence() (VERIFIED, counting source, current
+ * consented link). Same result as scoreStudents([studentId], scope, scoring) without the two extra queries.
+ */
+export function scoreFromEvidence(studentId: Types.ObjectId | string, evidence: { slug: string; lastVerifiedAt?: Date | null }[], scope: Map<string, ScopeProblem>, scoring: Scoring): StudentScore {
+  const score: StudentScore = { studentId: String(studentId), solved: new Set(), easy: 0, medium: 0, hard: 0, points: 0, lastVerifiedAt: null };
+  for (const e of evidence) addEvidence(score, e, scope, scoring);
+  return score;
 }
 
 export interface BoardRow { rank: number; studentId: string; name: string; rollNumber?: string; batch?: string; solved: number; points: number; completionPct: number | null; easy: number; medium: number; hard: number; lastSyncAt: Date | null; syncStatus: string }
