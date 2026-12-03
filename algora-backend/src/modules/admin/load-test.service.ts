@@ -102,9 +102,6 @@ const emptyMetrics = (): Metrics => ({
 function externalTargetUrl() {
   const raw = env.LOAD_TEST_EXTERNAL_API_URL;
   if (!raw) throw conflict('External capacity-test URL is not configured', 'LOAD_TEST_EXTERNAL_TARGET_UNAVAILABLE');
-  if (!env.LOAD_TEST_DATABASE_ISOLATED) {
-    throw conflict('External capacity tests require an explicitly isolated staging database', 'LOAD_TEST_DATABASE_NOT_ISOLATED');
-  }
   if (env.LEETCODE_SYNC_ENABLED) {
     throw conflict('Disable LeetCode synchronization before starting external browsing tests', 'LOAD_TEST_SYNC_ENABLED');
   }
@@ -113,17 +110,16 @@ function externalTargetUrl() {
     throw conflict('External capacity-test URL must be a public /api/v1 URL without credentials or query parameters', 'LOAD_TEST_EXTERNAL_TARGET_INVALID');
   }
   if (env.NODE_ENV === 'test') return target.toString().replace(/\/$/, '');
-  const railwayEnvironment = process.env.RAILWAY_ENVIRONMENT_NAME?.toLowerCase() ?? '';
   const publicDomain = process.env.RAILWAY_PUBLIC_DOMAIN?.toLowerCase();
-  if (target.protocol !== 'https:' || !railwayEnvironment.includes('staging') ||
+  if (target.protocol !== 'https:' ||
     !publicDomain || target.hostname.toLowerCase() !== publicDomain || !process.env.RAILWAY_REPLICA_ID) {
-    throw conflict('External capacity tests require this isolated Railway staging service public URL and replica ID', 'LOAD_TEST_EXTERNAL_TARGET_UNSAFE');
+    throw conflict('External capacity tests require the public URL of this Railway service and a replica ID', 'LOAD_TEST_EXTERNAL_TARGET_UNSAFE');
   }
   return target.toString().replace(/\/$/, '');
 }
 
 export function externalLoadTestAvailable() {
-  if (!env.LOAD_TEST_EXTERNAL_API_URL || !env.isProd || !env.LOAD_TEST_DATABASE_ISOLATED || env.LEETCODE_SYNC_ENABLED) return false;
+  if (!env.LOAD_TEST_EXTERNAL_API_URL || !env.isProd || env.LEETCODE_SYNC_ENABLED) return false;
   try {
     externalTargetUrl();
     return true;

@@ -251,9 +251,9 @@ function CapacityTests() {
   const start = async () => {
     const external = targetMode === 'external';
     if (!await confirm({
-      title: external ? 'Run a staging load-balanced capacity test?' : 'Run an instance capacity test?',
-      body: `This gradually activates up to ${maxStudents} temporary students at about 5 new students per second. Each student browses the dashboard, courses and a chapter sequentially with 5–20 seconds of reading time between pages; 1 in 4 also checks the leaderboard. Students pause 20–40 seconds between browsing cycles. Requests are capped at 20 per second. ${external ? `Traffic goes through the staging public API URL after a fixed 30-second warm-up; the ${durationSec}-second hold starts after the ramp.` : 'Traffic targets this API instance; the duration includes ramp-up.'} LeetCode sync must remain disabled and synthetic test records are scoped to this run and cleaned up afterward. It stops after two consecutive samples above 5% errors or 2-second p95 latency.`,
-      confirmLabel: external ? 'Start staging test' : 'Start instance test',
+      title: external ? 'Run a public-URL, load-balanced capacity test?' : 'Run an instance capacity test?',
+      body: `This gradually activates up to ${maxStudents} temporary students at about 5 new students per second. Each student browses the dashboard, courses and a chapter sequentially with 5–20 seconds of reading time between pages; 1 in 4 also checks the leaderboard. Students pause 20–40 seconds between browsing cycles. Requests are capped at 20 per second. ${external ? `Traffic goes through this service's public API URL after a fixed 30-second warm-up; the ${durationSec}-second hold starts after the ramp.` : 'Traffic targets this API instance; the duration includes ramp-up.'} LeetCode sync must remain disabled and synthetic test records are scoped to this run and cleaned up afterward. It stops after two consecutive samples above 5% errors or 2-second p95 latency.`,
+      confirmLabel: external ? 'Start public-URL test' : 'Start instance test',
       danger: true,
     })) return;
     setBusy('start');
@@ -290,19 +290,19 @@ function CapacityTests() {
   return (
     <div className="space-y-4">
       <Notice tone="warn" title="Capacity test">
-        Read-only student browsing only, capped at 20 requests/second. The 2-second p95 and 5% error-rate checks are safety cutoffs, not an agreed latency SLA. External mode is available only when this isolated Railway staging deployment has an explicitly isolated database, its public domain is configured, and LeetCode sync is disabled.
+        Read-only student browsing only, capped at 20 requests/second. The 2-second p95 and 5% error-rate checks are safety cutoffs, not an agreed latency SLA. External mode is available only with LeetCode sync disabled and this service's public URL configured.
       </Notice>
       <Card title="Start a test" description="A single run is allowed at a time. Results are retained here after test students are removed.">
         <div className="mb-4 grid gap-3 sm:grid-cols-3">
           <InlineSelect label="Traffic target" value={targetMode} onChange={(v) => setTargetMode(v as 'local' | 'external')}
-            options={[{ value: 'local', label: 'This API instance' }, ...(data.data.externalAllowed ? [{ value: 'external', label: 'Staging public API (load balanced)' }] : [])]} />
+            options={[{ value: 'local', label: 'This API instance' }, ...(data.data.externalAllowed ? [{ value: 'external', label: 'Public API (load balanced)' }] : [])]} />
           <InlineSelect label="Synthetic students" value={String(maxStudents)} onChange={(v) => setMaxStudents(Number(v))}
-            options={[160, 200, 250, 300].map((n) => ({ value: String(n), label: String(n) }))} />
+            options={[10, 50, 100, 160, 200, 250, 300].map((n) => ({ value: String(n), label: String(n) }))} />
           <InlineSelect label={targetMode === 'external' ? 'Steady-state hold' : 'Total duration'} value={String(durationSec)} onChange={(v) => setDurationSec(Number(v))}
             options={[{ value: '120', label: '2 minutes' }, ...(targetMode === 'external' ? [{ value: '900', label: '15 minutes' }] : [])]} />
         </div>
         <Button variant="danger" loading={busy === 'start'} disabled={!!active || (targetMode === 'external' && !data.data.externalAllowed)} onClick={() => void start()}>
-          Start {targetMode === 'external' ? 'staging' : 'instance'} capacity test
+          Start {targetMode === 'external' ? 'public-URL' : 'instance'} capacity test
         </Button>
       </Card>
       {active && <Card title="Live test" description={`Run ${active.id}`}>

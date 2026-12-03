@@ -20,7 +20,6 @@ const schema = z.object({
   FRONTEND_URL: z.string().url(),
   TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(5).default(1),
   LOAD_TEST_EXTERNAL_API_URL: z.string().trim().url().optional().or(z.literal('').transform(() => undefined)),
-  LOAD_TEST_DATABASE_ISOLATED: bool,
 });
 
 /**
