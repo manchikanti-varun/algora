@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { BookOpen, ChevronRight } from 'lucide-react';
 import { ButtonLink, Card, EmptyState, ErrorState, PageHeader, PageSkeleton, plural, ProgressBar, LinkPending } from '@/components/ui';
 import { useSync } from '@/components/student/SyncProvider';
+import { SolveBadge, solvedCount } from '@/components/student/SolveStatus';
 import { useApi } from '@/hooks/useApi';
 import { qs } from '@/lib/api';
 interface Item {
@@ -34,7 +35,7 @@ export default function Page() {
                     </div>
                   </div>
                   <div className="space-y-1.5">
-                    <p className="text-sm text-fg-muted">{i.progress.verifiedSolved} of {i.progress.total} verified</p>
+                    <p className="text-sm font-medium text-fg">{i.progress.total > 0 && i.progress.verifiedSolved === i.progress.total ? <SolveBadge state="solved" label="All solved" /> : solvedCount(i.progress.verifiedSolved, i.progress.total)}</p>
                     <ProgressBar value={i.progress.completionPct} label={`${i.title} progress`} />
                   </div>
                   <ButtonLink href={i.nextChapterId ? `/student/chapters/${i.nextChapterId}?batchCourseId=${i.batchCourseId}` : `/student/courses/${i.batchCourseId}`}

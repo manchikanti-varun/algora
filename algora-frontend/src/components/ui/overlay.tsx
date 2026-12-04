@@ -128,7 +128,7 @@ export function Popover({ label, button, children, variant = 'ghost', size = 'sm
   const id = useId();
   return (
     <>
-      <button ref={trigger} type="button" aria-expanded={open} aria-controls={open ? id : undefined} aria-label={label} onClick={() => setOpen((v) => !v)} className={cx(buttonClass(variant, size), className)}>{button}</button>
+      <button ref={trigger} type="button" aria-expanded={open} aria-controls={open ? id : undefined} aria-label={label} title={label} onClick={() => setOpen((v) => !v)} className={cx(buttonClass(variant, size), className)}>{button}</button>
       {open && pos && (
         <div ref={panel} id={id} role="dialog" aria-label={label} onKeyDown={(e) => { if (e.key === 'Escape') { close(); trigger.current?.focus(); } }}
           style={{ top: pos.top, left: pos.left, right: pos.right, maxHeight: pos.maxHeight }}

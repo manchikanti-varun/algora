@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { Badge, ButtonLink, Card, EmptyState, ErrorState, PageHeader, PageSkeleton, ProgressBar, LinkPending } from '@/components/ui';
 import { useSync } from '@/components/student/SyncProvider';
+import { SolveBadge, solvedCount } from '@/components/student/SolveStatus';
 import type { Dashboard } from '@/components/student/types';
 import { useApi } from '@/hooks/useApi';
 import { qs } from '@/lib/api';
@@ -28,7 +29,7 @@ export default function Page() {
         breadcrumbs={[{ label: 'My Learning', href: '/student/courses' }, { label: selected.courseTitle }]}
         actions={s && (
           <div className="w-56">
-            <p className="mb-1 text-right text-[13px] text-fg-muted">{s.verifiedSolved} of {s.accessibleProblems} verified</p>
+            <p className="mb-1 text-right text-[13px] font-medium text-fg">{solvedCount(s.verifiedSolved, s.accessibleProblems)}</p>
             <ProgressBar value={s.completionPct} label="Course progress" />
           </div>
         )} />
@@ -40,7 +41,7 @@ export default function Page() {
                 <Link href={`/student/chapters/${c.chapterId}?batchCourseId=${batchCourseId}`} prefetch={false} className="block px-4 py-3 transition-colors hover:bg-hover">
                   <div className="mb-1.5 flex items-center justify-between gap-3 text-sm">
                     <span className="flex min-w-0 gap-2"><span className="w-5 shrink-0 tabular-nums text-fg-subtle">{i + 1}.</span><span className="truncate font-medium text-fg">{c.title}</span></span>
-                    <span className="flex shrink-0 items-center gap-2 tabular-nums text-[13px] text-fg-muted"><LinkPending />{c.feedbackOpen && <Badge tone="info">Feedback open</Badge>}{c.solved} / {c.total} verified</span>
+                    <span className="flex shrink-0 items-center gap-2 tabular-nums text-[13px] text-fg-muted"><LinkPending />{c.feedbackOpen && <Badge tone="info">Feedback open</Badge>}{c.total > 0 && c.solved === c.total ? <SolveBadge state="solved" label="All solved" /> : solvedCount(c.solved, c.total)}</span>
                   </div>
                   <ProgressBar value={c.completionPct} size="sm" label={`${c.title} progress`} className="pl-7" />
                 </Link>

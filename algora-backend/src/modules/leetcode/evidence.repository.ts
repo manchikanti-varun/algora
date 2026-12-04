@@ -131,6 +131,8 @@ export async function verifiedLinkIds(studentIds: (Types.ObjectId | string)[]): 
 export interface CountableEvidence {
   slug: string; linkId: Types.ObjectId; firstVerifiedAt?: Date | null; lastVerifiedAt?: Date | null;
   earliestObservedSolvedAt?: Date | null; latestObservedSolvedAt?: Date | null;
+  /** Most recent confirmed submission id (null when the provider gave none) and how many distinct submissions were observed. */
+  submissionId?: string | null; observedCount?: number;
 }
 export interface CurrentLinkDoc { _id: Types.ObjectId; studentId: Types.ObjectId; status: string; consentedAt?: Date | null; username: string; linkedAt?: Date | null; createdAt?: Date | null }
 /**
@@ -157,7 +159,9 @@ export function linkEvidencePipeline(studentId: Types.ObjectId): PipelineStage[]
         let: { linkId: '$_id' },
         pipeline: [
           { $match: { studentId, status: 'VERIFIED', source: { $in: countingSources() }, $expr: { $eq: ['$linkId', '$$linkId'] } } },
-          { $project: { _id: 0, slug: 1, linkId: 1, firstVerifiedAt: 1, lastVerifiedAt: 1, earliestObservedSolvedAt: 1, latestObservedSolvedAt: 1 } },
+          // Same documents, two more fields: lets the chapter page link the submission without another query.
+          { $project: { _id: 0, slug: 1, linkId: 1, firstVerifiedAt: 1, lastVerifiedAt: 1, earliestObservedSolvedAt: 1, latestObservedSolvedAt: 1,
+            submissionId: 1, observedCount: { $size: { $ifNull: ['$observedAt', []] } } } },
         ],
         as: 'evidence',
       },

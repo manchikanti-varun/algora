@@ -4,6 +4,7 @@ import { Card, DataTable, DifficultyBadge, EmptyState, ErrorState, BarList, fmtD
 import { ContextPicker } from '@/components/student/ContextPicker';
 import { useSync } from '@/components/student/SyncProvider';
 import { useStudentDashboard } from '@/components/student/useContextChoice';
+import { solvedCount } from '@/components/student/SolveStatus';
 import { useApi } from '@/hooks/useApi';
 import { qs } from '@/lib/api';
 import { solvedLabel } from '@/components/student/SubmissionDetails';
@@ -34,7 +35,7 @@ export default function Page() {
     return <div><PageHeader title="Progress" /><Card><EmptyState title="No progress yet" body="Once your trainer enrolls you in a course, your progress appears here." /></Card></div>;
   }
   if (!history) return <PageSkeleton />;
-  // Weekly counts by the date Algora first verified each problem.
+  // Weekly counts by the date Algora first confirmed each solve.
   const weeks = new Map<string, number>();
   for (const h of history) { if (!h.firstVerifiedAt) continue; const x = new Date(h.firstVerifiedAt); const w = new Date(x); w.setDate(x.getDate() - ((x.getDay() + 6) % 7)); const k = w.toISOString().slice(0, 10); weeks.set(k, (weeks.get(k) ?? 0) + 1); }
   const wk = [...weeks].sort(([a], [b]) => a.localeCompare(b)).reduce<[string, number, number][]>((acc, [k, n]) => [...acc, [k, n, (acc.at(-1)?.[2] ?? 0) + n]], []);
@@ -44,7 +45,7 @@ export default function Page() {
     <div className="space-y-6">
       <PageHeader title="Progress" subtitle={`${d.selected.courseTitle} · ${d.selected.batchName}`} actions={<ContextPicker contexts={d.contexts} value={dash.selectedId} onChange={dash.choose} />} />
       <Card title="Overall completion" tone="accent">
-        <p className="mb-2 text-sm text-fg-muted">{d.summary?.verifiedSolved ?? 0} of {d.summary?.accessibleProblems ?? 0} problems verified</p>
+        <p className="mb-2 text-sm font-medium text-fg">{solvedCount(d.summary?.verifiedSolved ?? 0, d.summary?.accessibleProblems ?? 0)}</p>
         <ProgressBar value={d.summary?.completionPct ?? null} label="Overall completion" />
       </Card>
       <div className="grid items-start gap-5 lg:grid-cols-3">
@@ -52,8 +53,8 @@ export default function Page() {
           {d.difficulty ? (
             <div className="space-y-4">{(['EASY', 'MEDIUM', 'HARD'] as const).map((k) => (
               <div key={k} className="space-y-1.5">
-                <div className="flex items-center justify-between text-sm"><DifficultyBadge d={k} /><span className="tabular-nums text-fg-muted">{d.difficulty![k].solved} of {d.difficulty![k].total} verified</span></div>
-                <ProgressBar value={d.difficulty![k].total ? (d.difficulty![k].solved / d.difficulty![k].total) * 100 : null} size="sm" label={`${k.toLowerCase()} problems verified`} />
+                <div className="flex items-center justify-between text-sm"><DifficultyBadge d={k} /><span className="tabular-nums text-fg-muted">{solvedCount(d.difficulty![k].solved, d.difficulty![k].total)}</span></div>
+                <ProgressBar value={d.difficulty![k].total ? (d.difficulty![k].solved / d.difficulty![k].total) * 100 : null} size="sm" label={`${k.toLowerCase()} problems solved`} />
               </div>))}</div>
           ) : <EmptyState compact title="Nothing to show yet" />}
         </Card>
@@ -61,7 +62,7 @@ export default function Page() {
           {!d.chapters.length ? <EmptyState compact title="No chapters yet" body="Your trainer makes chapters visible as the course goes on." /> : (
             <ul className="space-y-3">{d.chapters.map((c) => (
               <li key={c.chapterId}>
-                <div className="mb-1 flex justify-between gap-3 text-sm"><span className="min-w-0 truncate text-fg">{c.title}</span><span className="shrink-0 tabular-nums text-fg-muted">{c.solved} / {c.total}</span></div>
+                <div className="mb-1 flex justify-between gap-3 text-sm"><span className="min-w-0 truncate text-fg">{c.title}</span><span className="shrink-0 tabular-nums text-fg-muted">{solvedCount(c.solved, c.total)}</span></div>
                 <ProgressBar value={c.completionPct} size="sm" label={`${c.title} progress`} />
               </li>))}</ul>
           )}
@@ -77,8 +78,8 @@ export default function Page() {
                 <ProgressBar value={t.total ? (t.solved / t.total) * 100 : null} size="sm" label={`${t.topic} progress`} />
               </li>))}</ul>}
         </Card>
-        <Card title="Recent verified solves">
-          {!a.data ? <p className="text-sm text-fg-muted">Loading…</p> : !a.data.recent.length ? <EmptyState compact title="Nothing verified yet" />
+        <Card title="Recently solved">
+          {!a.data ? <p className="text-sm text-fg-muted">Loading…</p> : !a.data.recent.length ? <EmptyState compact title="Nothing solved yet" />
             : <ul className="divide-y divide-line">{a.data.recent.map((r) => { const when = solvedLabel(r); return (
               <li key={r.slug} className="flex justify-between gap-3 py-2 text-sm">
                 <span className="min-w-0"><span className="block truncate text-fg">{r.title}</span><span className="block text-xs text-fg-subtle">{r.chapter}</span></span>
@@ -86,16 +87,16 @@ export default function Page() {
               </li>); })}</ul>}
         </Card>
       </div>
-      <Card title="Verified each week" description="Based on when Algora first verified each problem across your courses.">
-        {!wk.length ? <EmptyState compact title="Nothing verified yet" body="Solve a problem on LeetCode, then use Update progress." />
+      <Card title="Solved each week" description="Based on when Algora first confirmed each solve, across your courses.">
+        {!wk.length ? <EmptyState compact title="Nothing solved yet" body="Solve a problem on LeetCode, then use Update progress." />
           : <BarList items={wk.map(([k, n, cum]) => ({ key: k, label: `Week of ${fmtDate(k)}`, value: n, sub: `${cum} in total` }))} format={(n) => `+${n}`} />}
       </Card>
-      <Card title="Verified problems" flush>
-        <DataTable rows={pageRows} rowKey={(h) => h.slug} caption="Verified problems" sort={sort} onSort={onSort}
-          empty={<EmptyState compact title="No verified problems yet" body="Problems appear here after Algora sees an accepted submission from your LeetCode account." />}
+      <Card title="Solved problems" flush>
+        <DataTable rows={pageRows} rowKey={(h) => h.slug} caption="Solved problems" sort={sort} onSort={onSort}
+          empty={<EmptyState compact title="No solved problems yet" body="Problems appear here once Algora sees an accepted submission from your LeetCode account." />}
           columns={[
             { key: 'title', header: 'Problem', sortable: true, cell: (h) => <a className="text-accent-fg hover:underline" href={`https://leetcode.com/problems/${h.slug}/`} target="_blank" rel="noopener noreferrer">{name(h)}<span className="sr-only"> (opens LeetCode in a new tab)</span></a> },
-            { key: 'first', header: 'Solved or verified on', sortable: true, cell: (h) => { const w = solvedLabel(h); return w ? <span><span className="block text-xs text-fg-subtle">{w.label}</span>{fmtDateTime(w.at)}</span> : '—'; } },
+            { key: 'first', header: 'Solved on', sortable: true, cell: (h) => { const w = solvedLabel(h); return w ? <span><span className="block text-xs text-fg-subtle">{w.label}</span>{fmtDateTime(w.at)}</span> : '—'; } },
             { key: 'latest', header: 'Latest accepted seen', sortable: true, cell: (h) => fmtDateTime(h.latestObservedSolvedAt) },
           ]} />
         <Pagination page={page} pageSize={PAGE_SIZE} total={rows.length} onPage={setPage} className="border-t border-line" />

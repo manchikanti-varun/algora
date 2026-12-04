@@ -96,7 +96,7 @@ try {
     assert((await s.page.getByRole('button', { name: /Update progress/ }).count()) === 1, 'duplicate Update progress controls');
     await s.page.getByRole('button', { name: /Update progress/ }).click();
     await s.page.getByText(/Update queued|Updating progress/).first().waitFor();
-    await s.page.getByText('Progress updated. 2 new problems verified.').waitFor(); // two-sum + the unrelated problem from setup (evidence is canonical, not course-bound)
+    await s.page.getByText('Progress updated. 2 new problems solved.').waitFor(); // two-sum + the unrelated problem from setup (evidence is canonical, not course-bound)
     await s.page.getByText('1 / 2').first().waitFor();
     const bar = s.page.getByRole('progressbar', { name: 'Arrays progress' }).first();
     for (const theme of ['light', 'dark']) {
@@ -119,8 +119,8 @@ try {
     await s.page.getByText('Next automatic update', { exact: true }).waitFor();
     await s.page.keyboard.press('Escape');
     await s.page.getByRole('link', { name: /Arrays/ }).first().click();
-    await s.page.locator('main li').getByText('Verified', { exact: true }).first().waitFor(); // status as text, not colour only
-    await s.page.locator('main li').getByText(/(Solved on|Verified by Algora on) [A-Z][a-z]{2} \d+/).first().waitFor();
+    await s.page.locator('main li').getByText('Solved', { exact: true }).first().waitFor(); // status as text, not colour only
+    await s.page.getByText('1 of 2 solved').first().waitFor();
     await s.page.goto(`${FE}/student/leaderboard`);
     await s.page.getByText('Your position: #1', { exact: false }).waitFor();
   });
@@ -140,7 +140,7 @@ try {
     await btn.waitFor();
     const before = (await mock('/x', {})).calls;
     await btn.dblclick({ delay: 10 }).catch(() => {});
-    await s.page.getByText('Progress updated. 1 new problem verified.').waitFor();
+    await s.page.getByText('Progress updated. 1 new problem solved.').waitFor();
     assert((await mock('/x', {})).calls === before + 1, 'double click must make exactly one provider call');
     await s.page.getByText('2 / 2').first().waitFor(); // dashboard refetched from the backend after the job finished
   });
@@ -195,7 +195,7 @@ try {
     await s.page.goto(`${FE}/student/profile`);
     await s.page.getByRole('button', { name: 'Withdraw consent and delete my data' }).click();
     await s.page.locator('dialog[open]').getByRole('button', { name: 'Delete my data' }).click();
-    await s.page.getByText(/Deleted \d+ verified problem record/).waitFor();
+    await s.page.getByText(/Deleted \d+ solved problem record/).waitFor();
     const d = await apiAs(admin.page, 'GET', `/analytics/students/${(await apiAs(admin.page, 'GET', `/analytics/students?batchId=${ids.b._id}`)).body.items[0].studentId}`);
     assert(d.body.history.length === 0, 'evidence still present');
   });

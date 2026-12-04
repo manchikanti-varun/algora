@@ -2,22 +2,24 @@
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
-import { CheckCircle2, ChevronLeft, ChevronRight, Circle, ExternalLink, Sparkles } from 'lucide-react';
+import { CheckCircle2, ChevronLeft, ChevronRight, ExternalLink, History, Info, MessageSquareText, MoreHorizontal, Sparkles } from 'lucide-react';
 import { Suspense, useEffect, useState } from 'react';
-import { Button, ButtonLink, Card, DifficultyBadge, EmptyState, ErrorState, FilterChips, InlineSelect, PageHeader, PageSkeleton, ProgressBar, SearchInput, LinkPending } from '@/components/ui';
+import { Button, ButtonLink, Card, DifficultyBadge, EmptyState, ErrorState, FilterChips, IconButton, IconLink, InlineSelect, LinkPending, Menu, Modal, PageHeader, PageSkeleton, Popover, ProgressBar, SearchInput } from '@/components/ui';
 import { FeedbackForm } from '@/components/student/FeedbackForm';
 import { useSync } from '@/components/student/SyncProvider';
-import { solvedLabel, SubmissionDetails } from '@/components/student/SubmissionDetails';
+import { ProblemDetails } from '@/components/student/ProblemDetails';
+import { SubmissionDetails } from '@/components/student/SubmissionDetails';
+import { SolveBadge, solvedCount, TrackingNotice, useSolveState } from '@/components/student/SolveStatus';
 import { useApi } from '@/hooks/useApi';
 import { useUrlState } from '@/hooks/useUrlState';
 import { api, qs } from '@/lib/api';
 const StudentMentor = dynamic(() => import('@/components/ai/StudentMentor'), { ssr: false });
-interface P { _id: string; title: string; url: string; slug: string; difficulty: 'EASY' | 'MEDIUM' | 'HARD'; problemNumber: number | null; points: number; topics: string[]; verified: boolean; catalogEligible?: boolean; hasAiHistory?: boolean; evidence: { firstVerifiedAt: string | null; earliestObservedSolvedAt?: string | null; latestObservedSolvedAt: string | null } | null }
+interface P { _id: string; title: string; url: string; slug: string; difficulty: 'EASY' | 'MEDIUM' | 'HARD'; problemNumber: number | null; points: number; topics: string[]; verified: boolean; catalogEligible?: boolean; hasAiHistory?: boolean; evidence: { firstVerifiedAt: string | null; earliestObservedSolvedAt?: string | null; latestObservedSolvedAt: string | null; submissionUrl?: string | null; submissionCount?: number } | null }
 interface R { chapter: { _id: string; title: string; description?: string; studentAiEnabled: boolean; aiEnabled: boolean }; course: { _id: string; title: string }; batchName: string; feedback?: { open: boolean }; problems: P[]; prev: { _id: string; title: string } | null; next: { _id: string; title: string } | null }
 interface Course { batchCourseId: string; chapters: { _id: string }[] }
-const shortDate = (d: string) => new Date(d).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 const DIFFS = [{ value: '', label: 'All difficulties' }, { value: 'EASY', label: 'Easy' }, { value: 'MEDIUM', label: 'Medium' }, { value: 'HARD', label: 'Hard' }];
-const STATUSES = [{ value: '', label: 'All problems' }, { value: 'verified', label: 'Verified' }, { value: 'awaiting', label: 'Awaiting verification' }];
+// URL values stay `verified` / `awaiting` so saved and shared links keep filtering.
+const STATUSES = [{ value: '', label: 'All problems' }, { value: 'verified', label: 'Solved' }, { value: 'awaiting', label: 'Not solved' }];
 function NotAvailable() {
   return (
     <div>
@@ -33,7 +35,9 @@ function Inner() {
   const batchCourseId = searchParams.get('batchCourseId') ?? '';
   const initialAi = searchParams.get('ai');
   const [mentor, setMentor] = useState<string | null>(null);
-  const [openDetails, setOpenDetails] = useState<string | null>(null);
+  const [detailsFor, setDetailsFor] = useState<P | null>(null);
+  const [historyFor, setHistoryFor] = useState<{ slug: string; title: string } | null>(null);
+  const stateOf = useSolveState();
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   // Whether this student already sent feedback is learned on demand (when the form opens or after submitting), never on page load.
   const [feedbackSent, setFeedbackSent] = useState(false);
@@ -74,6 +78,10 @@ function Inner() {
     (!f.status || (f.status === 'verified') === p.verified) &&
     (!search || p.title.toLowerCase().includes(search) || p.slug.includes(search) || String(p.problemNumber) === search || p.topics.some((t) => t.toLowerCase().includes(search))));
   const verified = d.problems.filter((p) => p.verified).length;
+  // The next thing to do: the first unsolved problem in the current view gets the primary Solve button.
+  const nextId = shown.find((p) => !p.verified)?._id;
+  const pointsBy = Object.fromEntries(d.problems.map((p) => [p.difficulty, p.points])) as Partial<Record<P['difficulty'], number>>;
+  const practice = (p: P) => { void api('/student/ai/practice', { method: 'PUT', body: { batchCourseId, problemId: p._id } }).catch(() => {}); };
   const link = (c: { _id: string }) => `/student/chapters/${c._id}?batchCourseId=${batchCourseId}`;
   const chips = [
     ...(f.q ? [{ key: 'q', label: `“${f.q}”`, onRemove: () => setF({ q: '' }) }] : []),
@@ -91,62 +99,96 @@ function Inner() {
               : <Button variant="secondary" size="sm" onClick={() => setFeedbackOpen(true)}>Give feedback</Button>)}
             {d.problems.length > 0 && (
               <div className="w-56">
-                <p className="mb-1 text-right text-[13px] text-fg-muted">{verified} of {d.problems.length} verified</p>
+                <p className="mb-1 text-right text-[13px] font-medium text-fg">{solvedCount(verified, d.problems.length)}</p>
                 <ProgressBar value={(verified / d.problems.length) * 100} label="Chapter progress" />
               </div>
             )}
           </div>
         )} />
       <FeedbackForm chapterId={chapterId} batchCourseId={batchCourseId} open={feedbackOpen} onClose={() => setFeedbackOpen(false)} onSubmitted={() => setFeedbackSent(true)} onAlreadySubmitted={() => setFeedbackSent(true)} />
-      <Card flush footer={<p className="text-xs text-fg-subtle">A problem is verified after Algora sees an accepted submission from your LeetCode account.</p>}>
+      <TrackingNotice />
+      <Card flush>
         <div className="space-y-2 border-b border-line px-4 py-2.5">
-          <div className="grid gap-2 sm:grid-cols-[minmax(240px,1fr)_180px_180px]">
-            <SearchInput label="Search problems" placeholder="Search problems" value={f.q} onChange={(v) => setF({ q: v })} />
+          <div className="grid gap-2 sm:grid-cols-[minmax(240px,1fr)_180px_180px_auto]">
+            <SearchInput label="Search problems" placeholder="Search problems or topics" value={f.q} onChange={(v) => setF({ q: v })} />
             <InlineSelect label="Difficulty" value={f.diff} onChange={(v) => setF({ diff: v })} options={DIFFS} />
             <InlineSelect label="Status" value={f.status} onChange={(v) => setF({ status: v })} options={STATUSES} />
+            <Popover label="How solve status works" button={<Info size={16} aria-hidden />} className="w-8 justify-self-end px-0">
+              <div className="space-y-2 text-[13px] text-fg-muted">
+                <p><span className="font-medium text-fg">Solved</span> means Algora saw an accepted submission for the problem from your connected LeetCode account.</p>
+                <p>Progress updates run automatically. Use <span className="font-medium text-fg">Update progress</span> at the top of the page after you solve something.</p>
+                {Object.keys(pointsBy).length > 0 && <p>Points per solved problem: {(['EASY', 'MEDIUM', 'HARD'] as const).filter((k) => pointsBy[k] !== undefined).map((k) => `${k[0]}${k.slice(1).toLowerCase()} ${pointsBy[k]}`).join(' · ')}.</p>}
+              </div>
+            </Popover>
           </div>
           <FilterChips chips={chips} onClear={resetF} />
         </div>
         {!d.problems.length ? <EmptyState compact title="No problems yet" body="Your trainer has not added problems to this chapter." />
           : !shown.length ? <EmptyState compact title="No problems match" body="Try a different search or clear the filters." action={<Button variant="secondary" size="sm" onClick={resetF}>Clear filters</Button>} /> : (
-            <ul className="divide-y divide-line">
+            <ul className="divide-y divide-line" aria-label="Problems">
               {shown.map((p) => {
-                const when = p.verified ? solvedLabel(p.evidence) : null;
-                const meta = [p.problemNumber !== null ? `#${p.problemNumber}` : null, p.topics.length ? p.topics.join(', ') : null,
-                  when ? `${when.label} ${shortDate(when.at)}` : null].filter(Boolean);
+                const state = stateOf(p.verified);
+                const submission = p.verified ? p.evidence?.submissionUrl ?? null : null;
+                const manySubmissions = p.verified && (p.evidence?.submissionCount ?? 0) > 1;
+                const ai = d.chapter.aiEnabled && p.catalogEligible ? 'ask' : p.hasAiHistory ? 'history' : null;
+                const openLabel = `Open ${p.title} on LeetCode`;
                 return (
-                  <li key={p._id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 px-4 py-3.5 sm:grid-cols-[minmax(0,1fr)_auto_auto_minmax(155px,auto)_auto]">
-                    <span className={`order-3 inline-flex sm:order-none sm:col-start-4 sm:row-start-1 items-center gap-1.5 text-[13px] ${p.verified ? 'text-success-fg' : 'text-fg-muted'}`}>
-                      {p.verified ? <CheckCircle2 size={16} aria-hidden /> : <Circle size={16} aria-hidden />}
-                      {p.verified ? 'Verified' : 'Awaiting verification'}
-                    </span>
-                    <div className="min-w-0 sm:col-start-1 sm:row-start-1">
+                  <li key={p._id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 px-4 py-3 sm:grid-cols-[minmax(0,1fr)_5.5rem_8.5rem_auto]">
+                    <div className="col-start-1 row-start-1 min-w-0">
                       <p className="font-medium text-fg">{p.title}</p>
-                      {meta.length > 0 && <p className="mt-0.5 text-xs text-fg-subtle">{meta.join(' · ')}</p>}
-                    </div>
-                    <span className="justify-self-end sm:col-start-2 sm:row-start-1"><DifficultyBadge d={p.difficulty} /></span>
-                    <span className="order-4 text-xs tabular-nums text-fg-muted sm:order-none sm:col-start-3 sm:row-start-1">{p.points} pts</span>
-                    <div className="order-5 flex flex-wrap gap-2 sm:order-none sm:col-start-5 sm:row-start-1">
-                      <ButtonLink external href={p.url} variant="secondary" size="sm" icon={<ExternalLink size={13} aria-hidden />}
-                        onClick={() => { void api('/student/ai/practice', { method: 'PUT', body: { batchCourseId, problemId: p._id } }).catch(() => {}); }}>
-                        Solve<span className="sr-only"> {p.title} on LeetCode (opens in a new tab)</span>
-                      </ButtonLink>
-                      {d.chapter.aiEnabled && p.catalogEligible ? (
-                        <Button size="sm" variant="ghost" icon={<Sparkles size={14} aria-hidden />} onClick={() => setMentor(p._id)}>Ask AI</Button>
-                      ) : p.hasAiHistory && (
-                        <Button size="sm" variant="ghost" onClick={() => setMentor(p._id)}>AI history</Button>
+                      {p.topics.length > 0 && (
+                        <ul className="mt-1 flex flex-wrap gap-1" aria-label={`Topics for ${p.title}`}>
+                          {p.topics.map((t) => (
+                            <li key={t}><button type="button" onClick={() => setF({ q: t })} title={`Show problems about ${t}`}
+                              className="rounded bg-subtle px-1.5 py-0.5 text-[11px] text-fg-muted hover:text-fg focus-visible:outline-2">{t}</button></li>
+                          ))}
+                        </ul>
                       )}
-                      <Button size="sm" variant="ghost" aria-expanded={openDetails === p.slug} onClick={() => setOpenDetails((s) => (s === p.slug ? null : p.slug))}>
-                        Submission details
-                      </Button>
                     </div>
-                    {openDetails === p.slug && <div className="order-6 col-span-full"><SubmissionDetails key={`${p.slug}:${version}`} slug={p.slug} /></div>}
+                    <span className="col-start-1 row-start-2 sm:col-start-2 sm:row-start-1"><DifficultyBadge d={p.difficulty} /></span>
+                    <span className="col-start-2 row-start-1 justify-self-end sm:col-start-3 sm:justify-self-start"><SolveBadge state={state} /></span>
+                    <div className="col-start-2 row-start-2 flex items-center justify-end gap-1 sm:col-start-4 sm:row-start-1">
+                      {!p.verified ? (
+                        <ButtonLink external href={p.url} variant={p._id === nextId ? 'primary' : 'secondary'} size="sm" icon={<ExternalLink size={14} aria-hidden />} onClick={() => practice(p)}>
+                          Solve<span className="sr-only"> {p.title} on LeetCode (opens in a new tab)</span>
+                        </ButtonLink>
+                      ) : submission ? (
+                        <ButtonLink external href={submission} variant="secondary" size="sm" icon={<ExternalLink size={14} aria-hidden />}>
+                          View submission<span className="sr-only"> for {p.title} on LeetCode (opens in a new tab)</span>
+                        </ButtonLink>
+                      ) : null}
+                      {/* Secondary actions: inline icons from sm up, one labelled menu on phones. */}
+                      <span className="hidden items-center gap-1 sm:inline-flex">
+                        {p.verified && <IconLink label={openLabel} href={p.url} icon={<ExternalLink size={15} aria-hidden />} onClick={() => practice(p)} />}
+                        <IconButton label={`Details for ${p.title}`} icon={<Info size={15} aria-hidden />} onClick={() => setDetailsFor(p)} />
+                        {manySubmissions && <IconButton label={`Submission history for ${p.title}`} icon={<History size={15} aria-hidden />} onClick={() => setHistoryFor({ slug: p.slug, title: p.title })} />}
+                        {ai === 'ask' && <Button size="sm" variant="ghost" title={`Ask AI about ${p.title}`} icon={<Sparkles size={14} aria-hidden />} onClick={() => setMentor(p._id)}>Ask AI</Button>}
+                        {ai === 'history' && <IconButton label={`AI history for ${p.title}`} icon={<MessageSquareText size={15} aria-hidden />} onClick={() => setMentor(p._id)} />}
+                      </span>
+                      <span className="sm:hidden">
+                          <Menu label={`More actions for ${p.title}`} icon={<MoreHorizontal size={16} aria-hidden />} items={[
+                            { label: 'Problem details', icon: <Info size={15} aria-hidden />, onSelect: () => setDetailsFor(p) },
+                            { label: 'Open on LeetCode', href: p.url, external: true, icon: <ExternalLink size={15} aria-hidden />, hidden: !p.verified },
+                            { label: 'Submission history', icon: <History size={15} aria-hidden />, hidden: !manySubmissions, onSelect: () => setHistoryFor({ slug: p.slug, title: p.title }) },
+                            { label: 'Ask AI', icon: <Sparkles size={15} aria-hidden />, hidden: ai !== 'ask', onSelect: () => setMentor(p._id) },
+                            { label: 'AI history', icon: <MessageSquareText size={15} aria-hidden />, hidden: ai !== 'history', onSelect: () => setMentor(p._id) },
+                          ]} />
+                        </span>
+                    </div>
                   </li>
                 );
               })}
             </ul>
           )}
       </Card>
+      <Modal open={!!detailsFor} onClose={() => setDetailsFor(null)} title="Problem details" description={detailsFor?.title}>
+        {detailsFor && <ProblemDetails key={detailsFor._id} problemId={detailsFor._id} batchCourseId={batchCourseId}
+          onOpenOriginal={() => practice(detailsFor)}
+          onOpenHints={d.chapter.aiEnabled ? () => { setMentor(detailsFor._id); setDetailsFor(null); } : undefined} />}
+      </Modal>
+      <Modal open={!!historyFor} onClose={() => setHistoryFor(null)} title="Submission history" description={historyFor?.title}>
+        {historyFor && <SubmissionDetails key={`${historyFor.slug}:${version}`} slug={historyFor.slug} />}
+      </Modal>
       {selectedProblem && <StudentMentor key={selectedProblem._id} selection={{ batchCourseId, problemId: selectedProblem._id }} close={closeMentor} chapterAvailable={d.chapter.aiEnabled} onAvailabilityChange={refreshChapter} />}
       {(d.prev || d.next) && (
         <nav className="grid gap-3 sm:grid-cols-2" aria-label="Chapter navigation">

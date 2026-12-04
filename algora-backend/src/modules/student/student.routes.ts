@@ -13,9 +13,10 @@ import { audit } from '../audit/audit';
 import { getScoring } from '../progress/scoring';
 import { buildDashboard, verifiedHistory } from '../progress/dashboard';
 import { linkView, withdrawConsent } from '../leetcode/links.service';
-import { currentLinkWithEvidence, purgeStudentLeetcodeData, submissionHistory } from '../leetcode/evidence.repository';
+import { currentLinkWithEvidence, purgeStudentLeetcodeData, submissionHistory, submissionUrl } from '../leetcode/evidence.repository';
 import { batchCourseBoard, cachedBoard, clearBoardCache, contentFor, paginate, scopeProblems } from '../progress/progress.service';
 import { courseContent } from '../progress/course-content';
+import { problemDetails } from './problem-details';
 import { studentAi } from '../ai/student.routes';
 import { batchAiAvailable, practice } from '../ai/context';
 import { configuredProvider, settings } from '../ai/runtime';
@@ -98,15 +99,32 @@ studentRouter.get('/chapters/:chapterId', async (req, res) => {
     course: { _id: ctx.course._id, title: ctx.course.title }, batchName: ctx.batchName,
     // Availability comes from the visibility row already read with the enrollment check: no feedback query on a chapter visit.
     feedback: { open: visible.feedbackOpen === true },
-    problems: problems.map(({ catalogEligible, problemNumber, topics, ...p }) => {
+    problems: problems.map(({ catalogEligible, problemNumber, topics, catalogId: _catalogId, ...p }) => {
       const e = ev.get(p.slug);
-      return { ...p, catalogEligible, hasAiHistory: historyIds.has(String(p._id)), problemNumber, topics, points: scoring[p.difficulty], verified: !!e, evidence: e ? { firstVerifiedAt: e.firstVerifiedAt ?? null, lastVerifiedAt: e.lastVerifiedAt ?? null, earliestObservedSolvedAt: e.earliestObservedSolvedAt ?? null, latestObservedSolvedAt: e.latestObservedSolvedAt ?? null } : null };
+      return { ...p, catalogEligible, hasAiHistory: historyIds.has(String(p._id)), problemNumber, topics, points: scoring[p.difficulty], verified: !!e,
+        evidence: e ? { firstVerifiedAt: e.firstVerifiedAt ?? null, lastVerifiedAt: e.lastVerifiedAt ?? null, earliestObservedSolvedAt: e.earliestObservedSolvedAt ?? null, latestObservedSolvedAt: e.latestObservedSolvedAt ?? null,
+          // Only for confirmed solves, and only from a real provider id: never a guessed link.
+          submissionUrl: submissionUrl(e.submissionId), submissionCount: e.observedCount ?? 0 } : null };
     }),
     prev: idx > 0 ? { _id: siblings[idx - 1]._id, title: siblings[idx - 1].title } : null,
     next: idx >= 0 && idx < siblings.length - 1 ? { _id: siblings[idx + 1]._id, title: siblings[idx + 1].title } : null,
   });
 });
 
+/**
+ * Richer problem information, loaded only when a student opens the details dialog (never on dashboard, course or chapter
+ * browsing). Same fresh enrollment and chapter-visibility check as the chapter page.
+ */
+studentRouter.get('/problems/:problemId', async (req, res) => {
+  const problemId = parse(objectId, req.params.problemId);
+  const { batchCourseId } = parse(z.object({ batchCourseId: _oid }), req.query);
+  const ctx = (await studentContexts(req.user!._id, undefined, 'problem.context', { visibility: true })).find((c) => String(c.bc._id) === batchCourseId);
+  if (!ctx) throw notFound('Problem not found');
+  const details = await problemDetails(req.user!, ctx, problemId);
+  if (!details) throw notFound('Problem not found');
+  res.set('Cache-Control', 'no-store');
+  res.json(details);
+});
 /**
  * "Synced accepted submissions" for one problem, loaded on demand from the chapter page. The student is always the
  * authenticated user (no student id is accepted). Reads Algora's database only; it never contacts LeetCode.

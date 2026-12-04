@@ -65,21 +65,21 @@ export default function Page() {
     } catch (er) { toast.error(errorMessage(er)); } finally { setBusy(null); }
   }
   async function disconnect() {
-    if (!(await confirm({ title: 'Request to disconnect your LeetCode account?', body: 'Your trainer or a Super Admin reviews the request. Until it is approved, Algora keeps verifying this account.', confirmLabel: 'Submit request' }))) return;
+    if (!(await confirm({ title: 'Request to disconnect your LeetCode account?', body: 'Your trainer or a Super Admin reviews the request. Until it is approved, Algora keeps checking this account.', confirmLabel: 'Submit request' }))) return;
     setBusy('disconnect');
     try { await api('/student/leetcode/link', { method: 'DELETE', body: { reason: 'Student requested disconnection' } }); toast.success('Disconnection requested. It will take effect once approved.'); setRequestVersion((value) => value + 1); } catch (er) { toast.error(errorMessage(er)); } finally { setBusy(null); }
   }
   async function stopReading() {
-    if (!(await confirm({ title: 'Stop reading your submissions?', body: 'Algora stops checking this account immediately and cancels queued updates. Your verified problems stay counted. The account association remains until a trainer or Super Admin reviews a disconnection request.', confirmLabel: 'Stop reading' }))) return;
+    if (!(await confirm({ title: 'Stop reading your submissions?', body: 'Algora stops checking this account immediately and cancels queued updates. Your solved problems stay counted. The account association remains until a trainer or Super Admin reviews a disconnection request.', confirmLabel: 'Stop reading' }))) return;
     setBusy('stop');
     try { await api('/student/leetcode/consent', { method: 'DELETE' }); toast.success('Algora has stopped reading your LeetCode submissions'); await reloadAll(); } catch (er) { toast.error(errorMessage(er)); } finally { setBusy(null); }
   }
   async function deleteData() {
-    if (!(await confirm({ title: 'Withdraw consent and delete your data?', body: 'This cannot be undone. Your verified problems are deleted and stop counting in rankings.', confirmLabel: 'Delete my data', danger: true }))) return;
+    if (!(await confirm({ title: 'Withdraw consent and delete your data?', body: 'This cannot be undone. Your solved problems are deleted and stop counting in rankings.', confirmLabel: 'Delete my data', danger: true }))) return;
     setBusy('delete');
     try {
       const r = await api<{ evidence: number }>('/student/leetcode/data', { method: 'DELETE', body: { confirm: 'DELETE' } });
-      toast.success(`Deleted ${r.evidence} verified problem record${r.evidence === 1 ? '' : 's'}`); await reloadAll(); setRequestVersion((value) => value + 1);
+      toast.success(`Deleted ${r.evidence} solved problem record${r.evidence === 1 ? '' : 's'}`); await reloadAll(); setRequestVersion((value) => value + 1);
     } catch (er) { toast.error(errorMessage(er)); } finally { setBusy(null); }
   }
   return (
@@ -108,7 +108,7 @@ export default function Page() {
             <Input label="Last name" name="lastName" defaultValue={p.data.lastName} required maxLength={60} />
           </div>
           <Input label="Mobile number" name="mobile" defaultValue={p.data.mobile} required pattern="\+?[0-9]{10,15}" type="tel" />
-          <Input label="Roll number" name="rollNumber" defaultValue={p.data.rollNumber} required pattern="[A-Za-z0-9]{10}" maxLength={10} hint="Exactly 10 letters or digits. Approving a change keeps your progress and verification history." />
+          <Input label="Roll number" name="rollNumber" defaultValue={p.data.rollNumber} required pattern="[A-Za-z0-9]{10}" maxLength={10} hint="Exactly 10 letters or digits. Approving a change keeps your progress and solved problems." />
           <Combobox label="College" value={collegeId} selectedLabel={p.data.college} load={loadPublicColleges} labelHidden={false}
             onChange={(value) => setCollegeId(value)} placeholder="Search and select your college" className="[&_input]:h-9" />
           <Textarea label="Reason for the change" name="reason" required minLength={3} maxLength={500} />
@@ -117,7 +117,7 @@ export default function Page() {
       </Modal>
       <section id="connected-accounts" className="scroll-mt-20">
         {l.error ? <ErrorState message={l.error} retry={l.reload} /> : !link ? <PageSkeleton /> : (
-          <Card title="Connected accounts" description="Algora verifies your problems from accepted submissions on your LeetCode account.">
+          <Card title="Connected accounts" description="Algora marks problems as solved from accepted submissions on your LeetCode account.">
             <div className="space-y-4 text-sm">
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                 <span className="font-medium text-fg">LeetCode</span>
@@ -136,13 +136,13 @@ export default function Page() {
                 {connected && <Button variant="secondary" loading={busy === 'stop'} loadingText="Stopping…" onClick={() => void stopReading()}>Stop reading submissions</Button>}
                 {link.current && <Button variant="ghost" loading={busy === 'disconnect'} loadingText="Sending request…" disabled={!!busy && busy !== 'disconnect'} onClick={() => void disconnect()}>Request disconnection</Button>}
               </div>
-              {link.state === 'CONSENT_WITHDRAWN' && <Notice tone="info" title="You have stopped sharing submissions">Algora is not reading this account. Verified problems stay counted. Submit a connection request if you want to share again.</Notice>}
+              {link.state === 'CONSENT_WITHDRAWN' && <Notice tone="info" title="You have stopped sharing submissions">Algora is not reading this account. Solved problems stay counted. Submit a connection request if you want to share again.</Notice>}
             </div>
           </Card>
         )}
       </section>
       <Modal open={showLink} onClose={() => setShowLink(false)} title={connected ? 'Request a username change' : 'Request a LeetCode connection'}
-        description={connected ? `Current account: ${link.current?.username}. Verified problems stay with the current account after an approved change.` : 'Your trainer or a Super Admin can review this request.'}>
+        description={connected ? `Current account: ${link.current?.username}. Solved problems stay with the current account after an approved change.` : 'Your trainer or a Super Admin can review this request.'}>
         <form onSubmit={saveUsername} className="space-y-3">
           <Input label="LeetCode username" value={newName} onChange={(e) => setNewName(e.target.value)} required maxLength={40} placeholder="your_leetcode_username" />
           <Checkbox required checked={consent} onChange={(e) => setConsent(e.target.checked)} label="I agree that Algora may read the public accepted submissions of this account." />
@@ -166,8 +166,8 @@ export default function Page() {
       </Card>
       <Card id="privacy-and-data" title="Privacy and data">
         <div className="space-y-3 text-sm text-fg-muted">
-          <p>{link?.consentedAt ? `You agreed to Algora reading your LeetCode submissions on ${fmtDate(link.consentedAt)}. ` : ''}Algora reads only public accepted submissions, to verify your problems.</p>
-          <p>If you withdraw consent, your LeetCode account is disconnected and your verified problems are permanently deleted. Algora keeps a record that you connected and consented.</p>
+          <p>{link?.consentedAt ? `You agreed to Algora reading your LeetCode submissions on ${fmtDate(link.consentedAt)}. ` : ''}Algora reads only public accepted submissions, to mark your problems as solved.</p>
+          <p>If you withdraw consent, your LeetCode account is disconnected and your solved problems are permanently deleted. Algora keeps a record that you connected and consented.</p>
           <Button variant="danger" size="sm" loading={busy === 'delete'} loadingText="Deleting…" onClick={() => void deleteData()}>Withdraw consent and delete my data</Button>
         </div>
       </Card>

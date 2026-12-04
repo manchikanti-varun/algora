@@ -4,6 +4,7 @@ import { ArrowRight, BookOpen, CircleCheck, ExternalLink, GraduationCap, Target,
 import { Badge, ButtonLink, Card, Popover, DifficultyBadge, EmptyState, ErrorState, Grid, PageHeader, PageSkeleton, ProgressBar, StatCard, LinkIcon } from '@/components/ui';
 import { ContextPicker } from '@/components/student/ContextPicker';
 import { ProgressNotices, ProgressStatusLine } from '@/components/student/SyncProvider';
+import { SolveBadge, solvedCount } from '@/components/student/SolveStatus';
 import { useStudentDashboard } from '@/components/student/useContextChoice';
 import { useAuth } from '@/lib/auth';
 export default function Page() {
@@ -41,7 +42,7 @@ export default function Page() {
               <div className="grid items-center gap-5 md:grid-cols-[minmax(0,1fr)_minmax(0,0.85fr)]">
                 <div className="space-y-2">
                   <p className="text-xl font-semibold tracking-tight text-fg">{current.title}</p>
-                  <p className="text-[13px] text-fg-muted">{current.solved} of {current.total} problems verified</p>
+                  <p className="text-[13px] font-medium text-fg">{solvedCount(current.solved, current.total)}</p>
                   <ProgressBar value={current.completionPct} label={`${current.title} progress`} />
                 </div>
                 <div className="space-y-3 md:border-l md:border-accent-line md:pl-5">
@@ -58,18 +59,18 @@ export default function Page() {
               </div>
             ) : (
               <div className="space-y-3">
-                <p className="text-sm text-fg">Every problem in your visible chapters is verified. New chapters appear here when your trainer makes them visible.</p>
+                <p className="text-sm text-fg">Every problem in your visible chapters is solved. New chapters appear here when your trainer makes them visible.</p>
                 <ButtonLink href={`/student/courses/${bc}`} variant="secondary">Open course</ButtonLink>
               </div>
             )}
             <ProgressStatusLine />
           </Card>
           <Grid>
-            <StatCard label="Verified problems" icon={<CircleCheck size={16} />} value={`${s.verifiedSolved} / ${s.accessibleProblems}`} tone="good" />
+            <StatCard label="Solved problems" icon={<CircleCheck size={16} />} value={`${s.verifiedSolved} / ${s.accessibleProblems}`} tone="good" />
             <StatCard label="Completion" icon={<Target size={16} />} value={s.completionPct === null ? '—' : `${s.completionPct}%`} hint={s.completionPct === null ? 'No chapters visible yet' : undefined} />
-            <StatCard label="Points" icon={<Zap size={16} />} value={s.points} hint={<Popover label="Scoring rules" button="Scoring rules" size="xs"><p className="p-3">Easy {s.scoring.EASY} · Medium {s.scoring.MEDIUM} · Hard {s.scoring.HARD} points per verified problem</p></Popover>} />
+            <StatCard label="Points" icon={<Zap size={16} />} value={s.points} hint={<Popover label="Scoring rules" button="Scoring rules" size="xs"><p className="p-3">Easy {s.scoring.EASY} · Medium {s.scoring.MEDIUM} · Hard {s.scoring.HARD} points per solved problem</p></Popover>} />
             <StatCard label="Batch rank" icon={<Trophy size={16} />} value={s.batchRank ? `#${s.batchRank}` : 'Unranked'} href="/student/leaderboard"
-              hint={s.batchRank ? 'View leaderboard' : 'After your first verified problem'} />
+              hint={s.batchRank ? 'View leaderboard' : 'After your first solved problem'} />
           </Grid>
           <Card title="Chapters" description={`${s.completedChapters} of ${s.unlockedChapters} complete`} flush>
             {!data.chapters.length ? <EmptyState compact title="No chapters yet" body="Your trainer makes chapters visible as the course goes on." /> : (
@@ -80,10 +81,10 @@ export default function Page() {
                       <div className="flex min-w-0 items-center gap-3 text-sm">
                         <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-subtle text-accent-fg"><LinkIcon><BookOpen size={16} aria-hidden /></LinkIcon></span>
                         <span className="min-w-0"><span className="block break-words font-medium text-fg">{c.title}</span>
-                          <span className="tabular-nums text-xs text-fg-muted">{c.solved} / {c.total} verified</span></span>
+                          <span className="tabular-nums text-xs text-fg-muted">{solvedCount(c.solved, c.total)}</span></span>
                       </div>
                       <ProgressBar value={c.completionPct} size="sm" label={`${c.title} progress`} />
-                      <span className="flex items-center justify-between gap-3"><Badge tone={c.completionPct === 100 ? 'success' : 'neutral'}>{c.completionPct === 100 ? 'Complete' : c.total ? 'Available' : 'No problems'}</Badge><ArrowRight size={16} aria-hidden className="text-accent-fg" /></span>
+                      <span className="flex items-center justify-between gap-3">{c.total > 0 && c.solved === c.total ? <SolveBadge state="solved" label="All solved" /> : <Badge tone="neutral">{c.total ? `${c.total - c.solved} left` : 'No problems'}</Badge>}<ArrowRight size={16} aria-hidden className="text-accent-fg" /></span>
                     </Link>
                   </li>
                 ))}

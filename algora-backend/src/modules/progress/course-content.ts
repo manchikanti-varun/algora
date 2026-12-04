@@ -17,6 +17,8 @@ export interface CachedChapter { _id: Types.ObjectId; title: string; order: numb
 export interface CachedProblem {
   _id: Types.ObjectId; title: string; url: string; slug: string; difficulty: Diff; order: number;
   catalogEligible: boolean; problemNumber: number | null; topics: string[];
+  /** Resolved link to the shared catalog row (null when none). Used by on-demand detail views; not sent in list responses. */
+  catalogId: string | null;
 }
 export interface CourseContent {
   /** ACTIVE chapters sorted by order. */
@@ -59,6 +61,7 @@ async function loadCourseContent(courseId: Types.ObjectId | string): Promise<Cou
     list.push({
       _id: p._id, title: p.title, url: p.url, slug: p.slug, difficulty: p.difficulty as Diff, order: p.order,
       catalogEligible: !!metadata, problemNumber: metadata?.problemNumber ?? null, topics: metadata?.topics ?? [],
+      catalogId: metadata ? String(metadata._id) : null,
     });
   }
   const typed = chapters.map((c) => ({ _id: c._id, title: c.title, order: c.order, description: c.description }));

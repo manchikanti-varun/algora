@@ -10,49 +10,39 @@ export interface SubmissionHistory {
   submissions: { submissionId: string; status: 'ACCEPTED'; submittedAt: string | null; firstSeenAt: string | null; url: string | null }[];
 }
 
-/** "Solved on" only when LeetCode gave a submission time; otherwise the date Algora verified it. */
+/** "Solved on" only when LeetCode gave a submission time; otherwise the date Algora confirmed the solve. */
 export function solvedLabel(e: { solvedOn?: string | null; earliestObservedSolvedAt?: string | null; verifiedByAlgoraOn?: string | null; firstVerifiedAt?: string | null } | null | undefined) {
   const solved = e?.solvedOn ?? e?.earliestObservedSolvedAt ?? null;
   if (solved) return { label: 'Solved on', at: solved };
   const verified = e?.verifiedByAlgoraOn ?? e?.firstVerifiedAt ?? null;
-  return verified ? { label: 'Verified by Algora on', at: verified } : null;
+  return verified ? { label: 'Confirmed by Algora on', at: verified } : null;
 }
 
 /**
- * Lazy-loaded per-problem history. Mounted only when the student opens it, and reads Algora's database only: opening it
- * never contacts LeetCode. Only fields the provider actually returns are shown (accepted status and submission time).
+ * Synced accepted submissions for one problem, shown on request (inside the history dialog). Mounted only when opened;
+ * reads Algora's database only, never LeetCode. Only fields the provider returns are shown.
  */
 export function SubmissionDetails({ slug }: { slug: string }) {
   const h = useApi<SubmissionHistory>(`/student/submissions${qs({ slug })}`);
   if (h.error) return <ErrorState message={h.error} retry={h.reload} />;
-  if (!h.data) return <p className="flex items-center gap-2 text-xs text-fg-muted"><Spinner /> Loading submission details…</p>;
+  if (!h.data) return <p role="status" className="flex items-center gap-2 text-sm text-fg-muted"><Spinner /> Loading submissions…</p>;
   const d = h.data;
-  const when = solvedLabel(d);
+  if (!d.linked) return <p className="text-sm text-fg-muted">Connect your LeetCode account to see synced submissions.</p>;
+  if (!d.submissions.length) return <EmptyState compact title="No synced submissions" body={d.verified ? 'This problem is solved and counts. Algora has no individual submission recorded for it.' : 'Accepted submissions appear after your next progress update.'} />;
   return (
-    <section aria-label={`Submission details for ${slug}`} className="space-y-2 rounded-md border border-line bg-subtle p-3">
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h3 className="text-[13px] font-semibold text-fg">{d.label}</h3>
-        {when && <p className="text-xs text-fg-muted">{when.label} {fmtDateTime(when.at)}</p>}
-      </div>
-      {!d.linked ? <p className="text-xs text-fg-muted">Connect and share your LeetCode account to see synced submissions.</p>
-        : !d.submissions.length ? (
-          <EmptyState compact title={d.verified ? 'No individual submissions recorded' : 'No accepted submissions synced yet'}
-            body={d.verified ? 'This problem was verified before Algora kept per-submission history, or the submission had no id. It still counts.' : 'Accepted submissions appear here after your next progress update.'} />
-        ) : (
-          <ul className="divide-y divide-line text-[13px]">
-            {d.submissions.map((s) => (
-              <li key={s.submissionId} className="flex flex-wrap items-center justify-between gap-2 py-1.5">
-                <span className="font-medium text-success-fg">Accepted</span>
-                <span className="tabular-nums text-fg-muted">{s.submittedAt ? fmtDateTime(s.submittedAt) : `Seen by Algora ${fmtDateTime(s.firstSeenAt)}`}</span>
-                {s.url && <a className="inline-flex items-center gap-1 text-accent-fg hover:underline" href={s.url} target="_blank" rel="noopener noreferrer">
-                  View on LeetCode<ExternalLink size={12} aria-hidden /><span className="sr-only"> (opens in a new tab)</span>
-                </a>}
-              </li>
-            ))}
-          </ul>
-        )}
-      {d.total > d.submissions.length && <p className="text-xs text-fg-subtle">Showing the latest {d.submissions.length} of {d.total}.</p>}
-      <p className="text-xs text-fg-subtle">{d.note} Language, runtime and memory are not shown because Algora does not receive them.</p>
-    </section>
+    <div className="space-y-2">
+      <ul className="divide-y divide-line text-sm">
+        {d.submissions.map((s) => (
+          <li key={s.submissionId} className="flex items-center justify-between gap-3 py-2">
+            <span className="tabular-nums text-fg">{s.submittedAt ? fmtDateTime(s.submittedAt) : `Seen ${fmtDateTime(s.firstSeenAt)}`}</span>
+            {s.url
+              ? <a className="inline-flex items-center gap-1.5 rounded font-medium text-accent-fg hover:underline focus-visible:outline-2" href={s.url} target="_blank" rel="noopener noreferrer">
+                View<ExternalLink size={14} aria-hidden /><span className="sr-only"> submission on LeetCode (opens in a new tab)</span></a>
+              : <span className="text-xs text-fg-subtle">No link</span>}
+          </li>
+        ))}
+      </ul>
+      {d.total > d.submissions.length && <p className="text-xs text-fg-subtle">Latest {d.submissions.length} of {d.total}.</p>}
+    </div>
   );
 }

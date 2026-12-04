@@ -39,7 +39,7 @@ import { groqFixture, groqResponse } from './ai-fixtures';
     http.createServer((req, res) => {
       let b = ''; req.on('data', (d) => (b += d)); req.on('end', () => {
         const j = b ? JSON.parse(b) : {};
-        if (req.url === '/solve') mock.solve(j.username, j.slug, new Date());
+        if (req.url === '/solve') mock.solve(j.username, j.slug, j.at ? new Date(j.at) : new Date(), undefined, j.submissionId ?? null);
         res.end(JSON.stringify({ calls: mock.calls }));
       });
     }).listen(5199, '127.0.0.1');

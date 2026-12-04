@@ -398,7 +398,8 @@ try {
     const open = p.getByRole('link', { name: /Two Sum/ });
     assert((await open.getAttribute('target')) === '_blank', 'problem does not open LeetCode');
     // status is text, not colour only
-    await p.locator('main li').getByText('Awaiting verification', { exact: true }).first().waitFor();
+    // Progress updates are off in this suite, so an unsolved problem is "Not tracked" rather than claimed unsolved.
+    await p.locator('main li').getByText('Not tracked', { exact: true }).first().waitFor();
     assert(!(await p.getByText(/unsolved/i).count()), 'unverified problem labelled unsolved');
   });
   await step('Student sees only the visible chapter; problems open LeetCode in a new tab; hidden chapter URL is refused', async () => {
@@ -406,7 +407,8 @@ try {
     await p.goto(`${FE}/student/courses`);
     await p.getByRole('link', { name: /Java & DSA/ }).first().click();
     await p.getByRole('link', { name: /Arrays/ }).first().click();
-    await p.getByText('0 of 2 verified').waitFor();
+    await p.getByRole('heading', { level: 1, name: 'Arrays' }).waitFor(); // the course row uses the same wording, so wait for the chapter page
+    await p.getByText('0 of 2 solved').waitFor();
     const a = p.getByRole('link', { name: /Two Sum/ });
     assert((await a.getAttribute('target')) === '_blank' && (await a.getAttribute('rel')).includes('noopener'), 'link target');
     assert((await a.getAttribute('href')) === 'https://leetcode.com/problems/two-sum/', 'canonical href');
@@ -491,7 +493,7 @@ try {
   });
   await step('Leaderboard page explains verification is unavailable', async () => {
     await student.page.goto(`${FE}/student/leaderboard`);
-    await student.page.getByText('Rankings only include verified problems').waitFor();
+    await student.page.getByText('Rankings only include problems marked Solved').waitFor();
     await student.page.getByText('Your position').waitFor();
   });
   await step('Mobile student navigation: all destinations visible in a bottom bar, no horizontal overflow', async () => {

@@ -76,6 +76,16 @@ export function IconButton({ label, icon, variant = 'ghost', size = 'sm', classN
   );
 }
 
+/** Icon-only external link (opens in a new tab). `label` is the accessible name and the tooltip. */
+export const IconLink = ({ label, href, icon, variant = 'ghost', size = 'sm', className, onClick }: {
+  label: string; href: string; icon: ReactNode; variant?: Variant; size?: Size; className?: string; onClick?: () => void;
+}) => {
+  const square = { xs: 'h-7 w-7', sm: 'h-8 w-8', md: 'h-10 w-10' }[size];
+  return (
+    <a href={href} target="_blank" rel="noopener noreferrer" aria-label={`${label} (opens in a new tab)`} title={label} onClick={onClick}
+      className={cx(buttonClass(variant, size), 'px-0!', square, className)}>{icon}</a>
+  );
+};
 export const ButtonLink = ({ href, children, variant = 'primary', size = 'md', icon, className, external, prefetch, ...p }:
   Omit<AnchorHTMLAttributes<HTMLAnchorElement>, 'href'> & { href: string; children: ReactNode; variant?: Variant; size?: Size; icon?: ReactNode; external?: boolean; prefetch?: boolean }) =>
   external

@@ -51,7 +51,7 @@ export function pollDelayMs(view: Pick<SyncView, 'job'> | null) {
 /** Tabs of the same browser share status results, so a second open tab does not double the polling. */
 const CHANNEL = 'algora-sync-status';
 export const mmss = (sec: number) => `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`;
-const verifiedText = (n: number) => (n > 0 ? `${n} new ${n === 1 ? 'problem' : 'problems'} verified` : 'No new verified problems');
+const verifiedText = (n: number) => (n > 0 ? `${n} new ${n === 1 ? 'problem' : 'problems'} solved` : 'No new solved problems');
 
 export function SyncProvider({ children }: { children: ReactNode }) {
   const [view, setView] = useState<SyncView | null>(null);
@@ -296,15 +296,15 @@ export function ProgressNotices() {
   const { view } = useSync();
   if (!view) return null;
   const out: ReactNode[] = [];
-  if (!view.syncEnabled) out.push(<Notice key="off" tone="info" title="Progress updates are not available yet">Keep solving your assigned problems on LeetCode. They will be verified once updates are turned on. Problems that are not verified yet are not marked as unsolved.</Notice>);
-  else if (view.link.state === 'CONSENT_WITHDRAWN') out.push(<Notice key="consent" tone="info" title="You have stopped sharing submissions" action={<ButtonLink href="/student/profile#connected-accounts" size="sm" variant="secondary">Review account</ButtonLink>}>Algora is not reading your LeetCode account. Verified problems stay counted.</Notice>);
-  else if (view.link.state !== 'LINKED') out.push(<Notice key="link" tone="warn" title="Connect your LeetCode account" action={<ButtonLink href="/student/profile#connected-accounts" size="sm">Connect</ButtonLink>}>Algora verifies problems from the accepted submissions on your LeetCode account.</Notice>);
-  else if (view.paused) out.push(<Notice key="paused" tone="info" title="Progress updates are paused">Your verified progress is unchanged. New solves will be checked when updates resume.</Notice>);
+  if (!view.syncEnabled) out.push(<Notice key="off" tone="info" title="Progress updates are not available yet">Keep solving your assigned problems on LeetCode. They are marked Solved once updates are turned on. A problem that isn’t marked Solved yet may still be solved on LeetCode.</Notice>);
+  else if (view.link.state === 'CONSENT_WITHDRAWN') out.push(<Notice key="consent" tone="info" title="You have stopped sharing submissions" action={<ButtonLink href="/student/profile#connected-accounts" size="sm" variant="secondary">Review account</ButtonLink>}>Algora is not reading your LeetCode account. Solved problems stay counted.</Notice>);
+  else if (view.link.state !== 'LINKED') out.push(<Notice key="link" tone="warn" title="Connect your LeetCode account" action={<ButtonLink href="/student/profile#connected-accounts" size="sm">Connect</ButtonLink>}>Algora marks problems as solved from the accepted submissions on your LeetCode account.</Notice>);
+  else if (view.paused) out.push(<Notice key="paused" tone="info" title="Progress updates are paused">Your solved problems stay counted. New solves will be checked when updates resume.</Notice>);
   else {
     if (view.status === 'ACCOUNT_NOT_FOUND') out.push(<Notice key="nf" tone="error" title={`LeetCode could not find “${view.link.username}”`} action={<ButtonLink href="/student/profile#connected-accounts" size="sm" variant="secondary">Fix username</ButtonLink>}>Check the spelling of your LeetCode username.</Notice>);
-    if (view.status === 'SUBMISSIONS_UNAVAILABLE') out.push(<Notice key="sv" tone="warn" title="Your submissions are not visible">LeetCode shows activity on this account, but the latest check returned no accepted submissions. Your verified progress is unchanged.</Notice>);
-    if (view.status === 'PROVIDER_UNAVAILABLE' || view.status === 'RATE_LIMITED' || view.status === 'SYNC_FAILED') out.push(<Notice key="pu" tone="warn" title="Unable to update progress right now">Algora will try again automatically. Your verified progress is unchanged.</Notice>);
-    if (view.possibleGap) out.push(<Notice key="gap" tone="warn" title="Some submissions may not have been seen">LeetCode only shares your most recent accepted submissions, and the latest check did not overlap with earlier ones. Previously verified problems still count. Ask your trainer if a problem you solved is missing.</Notice>);
+    if (view.status === 'SUBMISSIONS_UNAVAILABLE') out.push(<Notice key="sv" tone="warn" title="Your submissions are not visible">LeetCode shows activity on this account, but the latest check returned no accepted submissions. Your solved problems stay counted.</Notice>);
+    if (view.status === 'PROVIDER_UNAVAILABLE' || view.status === 'RATE_LIMITED' || view.status === 'SYNC_FAILED') out.push(<Notice key="pu" tone="warn" title="Unable to update progress right now">Algora will try again automatically. Your solved problems stay counted.</Notice>);
+    if (view.possibleGap) out.push(<Notice key="gap" tone="warn" title="Some submissions may not have been seen">LeetCode only shares your most recent accepted submissions, and the latest check did not overlap with earlier ones. Problems already marked Solved still count. Ask your trainer if a problem you solved is missing.</Notice>);
     if (view.coverage === 'REDUCED') out.push(<Notice key="cov" tone="info" title="Limited view of your submissions">The last check could only see your most recent submissions of every kind, so a few accepted solves may appear later.</Notice>);
   }
   return out.length ? <div className="space-y-3">{out}</div> : null;
