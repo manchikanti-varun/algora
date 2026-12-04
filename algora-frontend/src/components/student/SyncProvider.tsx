@@ -86,6 +86,8 @@ export function SyncProvider({ children }: { children: ReactNode }) {
   const submitInFlight = useRef(false);
   const mounted = useRef(false);
   const refreshStatus = useRef<() => Promise<void>>(async () => {});
+  // Re-arms the status poll from a status obtained outside the poll loop (the response to a manual request).
+  const rescheduleStatus = useRef<(v: SyncView) => void>(() => {});
   const refresh = useCallback(() => refreshStatus.current(), []);
 
   useEffect(() => {
@@ -150,6 +152,7 @@ export function SyncProvider({ children }: { children: ReactNode }) {
       schedule();
     });
     refreshStatus.current = () => read(true);
+    rescheduleStatus.current = (v) => { nextAt = Date.now() + pollDelayMs(v); schedule(); };
     document.addEventListener('visibilitychange', onVisibility);
     void read();
     return () => {
@@ -159,6 +162,7 @@ export function SyncProvider({ children }: { children: ReactNode }) {
       document.removeEventListener('visibilitychange', onVisibility);
       channel?.close();
       refreshStatus.current = async () => {};
+      rescheduleStatus.current = () => {};
     };
   }, [apply]);
 
@@ -181,13 +185,14 @@ export function SyncProvider({ children }: { children: ReactNode }) {
       if (!mounted.current) return;
       requestedByMe.current = true;
       apply(r.sync);
+      rescheduleStatus.current(r.sync);
       if (r.accepted === false) { requestedByMe.current = false; toast.info('Progress updates are unavailable right now.'); }
       else toast.info(r.created === false ? 'An update is already queued.' : 'Update queued. Your progress will refresh when it finishes.');
     } catch (e) {
       if (!mounted.current) return;
       if (e instanceof ApiError && e.status === 429) {
         const d = e.details as { sync?: SyncView; retryAfterSec?: number } | undefined;
-        if (d?.sync) apply(d.sync);
+        if (d?.sync) { apply(d.sync); rescheduleStatus.current(d.sync); }
         toast.info(`Next update available in ${mmss(d?.retryAfterSec ?? 60)}.`);
       } else { toast.error('Unable to update progress. Please try again later.'); void refresh(); }
     } finally {

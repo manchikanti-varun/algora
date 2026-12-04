@@ -111,7 +111,8 @@ try {
         && ![style.fill, style.track].includes('rgba(0, 0, 0, 0)'), JSON.stringify(style));
     }
     await s.page.evaluate(() => { document.documentElement.dataset.theme = 'system'; });
-    await s.page.getByRole('button', { name: /Next update in \d\d:\d\d/ }).first().waitFor(); // server-based cooldown
+    // Server-based cooldown. The harness cooldown is 10 s and the queued poll is ~10 s, so it may already have expired.
+    await s.page.getByRole('button', { name: /Next update in \d\d:\d\d|Update progress/ }).first().waitFor();
     await s.page.getByText('Batch rank').waitFor();
     assert((await mock('/x', {})).calls === 1, 'exactly one provider call expected');
     await s.page.getByRole('button', { name: 'Progress update details' }).click();
@@ -119,7 +120,7 @@ try {
     await s.page.keyboard.press('Escape');
     await s.page.getByRole('link', { name: /Arrays/ }).first().click();
     await s.page.locator('main li').getByText('Verified', { exact: true }).first().waitFor(); // status as text, not colour only
-    await s.page.locator('main li').getByText(/Verified [A-Z][a-z]{2} \d+/).first().waitFor();
+    await s.page.locator('main li').getByText(/(Solved on|Verified by Algora on) [A-Z][a-z]{2} \d+/).first().waitFor();
     await s.page.goto(`${FE}/student/leaderboard`);
     await s.page.getByText('Your position: #1', { exact: false }).waitFor();
   });
