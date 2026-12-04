@@ -51,7 +51,7 @@ export default function Page() {
   const page = Number(u.page) || 1;
   const da = useDebounced(u.action.trim());
   const prefix = da || u.category;
-  const logs = useApi<Paged<Log>>(`/audit-logs${qs({ action: prefix, from: startOf(u.from), to: endOf(u.to), page, pageSize: 50 })}`);
+  const logs = useApi<Paged<Log>>(`/audit-logs${qs({ action: prefix, from: startOf(u.from), to: endOf(u.to), page, pageSize: 50 })}`, { keep: true });
   const [open, setOpen] = useState<Log | null>(null);
   const group = AUDIT_GROUPS.find((g) => g.value === u.category);
   const chips = [
@@ -75,7 +75,7 @@ export default function Page() {
         {chips.length > 0 && <div className="border-b border-line px-4 py-2"><FilterChips chips={chips} onClear={reset} /></div>}
         {logs.error ? <ErrorState message={logs.error} retry={logs.reload} /> : !logs.data ? <TableSkeleton rows={10} /> : (
           <>
-            <DataTable rows={logs.data.items} rowKey={(l) => l._id} caption="Audit log entries"
+            <DataTable updating={logs.updating} rows={logs.data.items} rowKey={(l) => l._id} caption="Audit log entries"
               empty={<EmptyState compact title="No entries" body={chips.length ? 'No entries match these filters.' : undefined} action={chips.length ? <Button variant="secondary" size="sm" onClick={reset}>Clear filters</Button> : undefined} />}
               columns={[
                 { key: 't', header: 'When', cell: (l) => fmtDateTime(l.createdAt) },

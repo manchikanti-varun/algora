@@ -5,6 +5,7 @@ import { Eye, Upload, UserMinus, UserPlus } from 'lucide-react';
 import { Badge, Button, Card, DataTable, EmptyState, ErrorState, fmtDate, Input, Menu, Modal, Notice, Pagination, SearchInput, StatusBadge, TableSkeleton, timeAgo, useConfirm, usePageTitle, useToast } from '@/components/ui';
 import { useBatch } from '@/components/manage/BatchContext';
 import { withFrom } from '@/lib/nav';
+import { useAction } from '@/hooks/useAction';
 import { useApi } from '@/hooks/useApi';
 import { useUrlState } from '@/hooks/useUrlState';
 import { api, errorMessage, qs } from '@/lib/api';
@@ -21,9 +22,11 @@ export default function Page() {
   const [f, set] = useUrlState({ page: '1', q: '' });
   const page = Math.max(1, Number(f.page) || 1);
   // The enrollments endpoint has no search, so the loaded page (up to 100 students) is filtered in the browser.
-  const enr = useApi<{ items: Enr[]; total: number; page: number; pageSize: number }>(`/batches/${batch._id}/enrollments${qs({ page, pageSize: PAGE_SIZE })}`);
+  const enr = useApi<{ items: Enr[]; total: number; page: number; pageSize: number }>(`/batches/${batch._id}/enrollments${qs({ page, pageSize: PAGE_SIZE })}`, { keep: true });
   const pend = useApi<{ items: Pending[] }>(`/batches/${batch._id}/pending`);
   const toast = useToast(); const confirm = useConfirm();
+  // Row actions are keyed per student or reservation, so one pending row never blocks another.
+  const act = useAction({ onError: (_key, message) => toast.error(message) });
   const ro = batch.status === 'ARCHIVED';
   const [enrollOpen, setEnrollOpen] = useState(false);
   const [impOpen, setImpOpen] = useState(false);
@@ -87,7 +90,7 @@ export default function Page() {
         </div>
         {enr.error ? <ErrorState message={enr.error} retry={enr.reload} /> : !enr.data ? <div className="p-4"><TableSkeleton /></div> : (
           <>
-            <DataTable rows={rows} rowKey={(e) => e._id}
+            <DataTable updating={enr.updating} rows={rows} rowKey={(e) => e._id}
               empty={f.q ? <EmptyState title="No matching students" body="Try a different name or roll number." compact />
                 : <EmptyState title="No students enrolled" body="Enroll a student by roll number, or import a CSV." action={!ro ? <Button onClick={() => setEnrollOpen(true)}>Enroll student</Button> : undefined} />}
               columns={[
@@ -99,7 +102,7 @@ export default function Page() {
                     { label: 'View progress', href: `/manage/students/${e.studentId._id}`, icon: <Eye size={15} aria-hidden /> },
                     { label: 'Remove from batch', icon: <UserMinus size={15} aria-hidden />, danger: true, hidden: ro, onSelect: async () => {
                       if (await confirm({ title: `Remove ${e.studentId.fullName} from ${batch.name}?`, body: 'They lose access to this batch. Verified progress is kept, and enrolling them again restores it.', confirmLabel: 'Remove', danger: true })) {
-                        try { await api(`/batches/${batch._id}/enrollments/${e.studentId._id}`, { method: 'DELETE' }); toast.success('Student removed'); refresh(); } catch (er) { toast.error(errorMessage(er)); }
+                        void act.run(`remove:${e.studentId._id}`, async () => { await api(`/batches/${batch._id}/enrollments/${e.studentId._id}`, { method: 'DELETE' }); refresh(); }, () => toast.success('Student removed'));
                       }
                     } },
                   ]} />
@@ -120,14 +123,14 @@ export default function Page() {
               { key: 's', header: 'Status', cell: (p) => <StatusBadge status={p.status} /> },
               { key: 'x', header: <span className="sr-only">Actions</span>, className: 'text-right', cell: (p) => p.status === 'PENDING' && !ro && (
                 <div className="flex justify-end gap-2">
-                  <Button size="sm" variant="secondary" onClick={async () => {
+                  <Button size="sm" variant="secondary" loading={act.isPending(`code:${p._id}`)} loadingText="Creating code…" onClick={async () => {
                     if (await confirm({ title: 'Create a new claim code?', body: 'The previous code stops working immediately.', confirmLabel: 'New claim code' })) {
-                      try { showCodes([await api<Code>(`/batches/${batch._id}/pending/${p._id}/regenerate`, { method: 'POST' })]); } catch (e) { toast.error(errorMessage(e)); }
+                      void act.run(`code:${p._id}`, () => api<Code>(`/batches/${batch._id}/pending/${p._id}/regenerate`, { method: 'POST' }), (code) => showCodes([code]));
                     }
                   }}>New claim code</Button>
-                  <Button size="sm" variant="ghost" onClick={async () => {
+                  <Button size="sm" variant="ghost" loading={act.isPending(`cancel:${p._id}`)} loadingText="Cancelling…" onClick={async () => {
                     if (await confirm({ title: `Cancel the reservation for ${p.rollNumber}?`, confirmLabel: 'Cancel reservation', danger: true })) {
-                      try { await api(`/batches/${batch._id}/pending/${p._id}`, { method: 'DELETE' }); toast.success('Reservation cancelled'); refresh(); } catch (e) { toast.error(errorMessage(e)); }
+                      void act.run(`cancel:${p._id}`, async () => { await api(`/batches/${batch._id}/pending/${p._id}`, { method: 'DELETE' }); refresh(); }, () => toast.success('Reservation cancelled'));
                     }
                   }}>Cancel reservation</Button>
                 </div>) },

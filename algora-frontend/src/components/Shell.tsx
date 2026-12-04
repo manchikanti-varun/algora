@@ -10,7 +10,7 @@ import { Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
 import { errorMessage } from '@/lib/api';
 import { useAuth, type Role, type SessionUser } from '@/lib/auth';
 import { loginHref, homeOf, type Portal } from '@/lib/nav';
-import { ButtonLink, cx, EmptyState, Menu, PageSkeleton, useToast, type MenuItem } from './ui';
+import { ButtonLink, cx, EmptyState, Menu, PageSkeleton, useToast, type MenuItem, LinkIcon } from './ui';
 import { themeMenuItems, useTheme } from './ThemePicker';
 import { BrandMark } from './BrandMark';
 
@@ -146,7 +146,7 @@ export function ManageShell({ nav, children }: { nav: NavSection[]; children: Re
                     <Link href={i.href} onClick={closeDrawer} prefetch={false} aria-current={on ? 'page' : undefined} title={narrow ? i.label : undefined}
                       className={cx('flex h-8 items-center gap-2.5 rounded-md px-2 text-[13px] transition-colors', narrow && 'lg:justify-center lg:px-0',
                         on ? 'bg-nav-active font-semibold text-accent-fg' : 'text-nav-fg hover:bg-nav-hover hover:text-fg')}>
-                      <i.icon size={16} className="shrink-0" aria-hidden /><span className={cx('truncate', narrow && 'lg:sr-only')}>{i.label}</span>
+                      <LinkIcon><i.icon size={16} className="shrink-0" aria-hidden /></LinkIcon><span className={cx('truncate', narrow && 'lg:sr-only')}>{i.label}</span>
                     </Link>
                   </li>
                 );
@@ -234,7 +234,7 @@ export function StudentShell({ children, aside }: { children: ReactNode; aside?:
               const on = isActive(path, n, home);
               return <Link key={n.href} href={n.href} prefetch={false} aria-current={on ? 'page' : undefined}
                 className={cx('flex h-9 items-center gap-2 rounded-lg px-2.5 text-[13px] transition-colors', on ? 'bg-accent-soft font-semibold text-accent-fg' : 'text-fg-muted hover:bg-hover hover:text-fg')}>
-                <n.icon size={15} aria-hidden />{n.label}</Link>;
+                <LinkIcon><n.icon size={15} aria-hidden /></LinkIcon>{n.label}</Link>;
             })}
           </nav>
           <div className="ml-auto flex items-center gap-1.5">
@@ -259,7 +259,7 @@ export function StudentShell({ children, aside }: { children: ReactNode; aside?:
             const on = isActive(path, n, home);
             return <li key={n.href}><Link href={n.href} prefetch={false} aria-current={on ? 'page' : undefined}
               className={cx('flex h-14 flex-col items-center justify-center gap-0.5 text-[11px] font-medium', on ? 'text-accent-fg' : 'text-fg-muted')}>
-              <span className={cx("rounded-lg px-3 py-1", on && "bg-accent-soft")}><n.icon size={18} aria-hidden /></span>{n.label}</Link></li>;
+              <span className={cx("grid h-[26px] place-items-center rounded-lg px-3 py-1", on && "bg-accent-soft")}><LinkIcon><n.icon size={18} aria-hidden /></LinkIcon></span>{n.label}</Link></li>;
           })}
         </ul>
       </nav>

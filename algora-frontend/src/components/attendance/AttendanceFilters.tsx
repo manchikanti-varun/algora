@@ -1,7 +1,7 @@
 'use client';
 import { CalendarDays, X } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
-import { Button, Combobox, DateInput, FilterChips, InlineSelect, Popover } from '@/components/ui';
+import { Button, Combobox, DateInput, FilterChips, InlineSelect, Popover, Updating } from '@/components/ui';
 import { datePreset, fmtAttendanceDateShort, sessionLabel } from '@/lib/attendance';
 import { loadBatches, loadColleges } from '@/lib/options';
 
@@ -17,9 +17,9 @@ const PRESETS: { key: Parameters<typeof datePreset>[0]; label: string }[] = [
 ];
 
 /** Batch / college / session / date-range filters used across attendance pages. */
-export function AttendanceScopeFilters({ value, onChange, onClear, lockBatch, extra }: {
+export function AttendanceScopeFilters({ value, onChange, onClear, lockBatch, extra, updating = false }: {
   value: AttendanceScope; onChange: (patch: Partial<AttendanceScope>) => void; onClear: () => void;
-  lockBatch?: boolean; extra?: ReactNode;
+  lockBatch?: boolean; extra?: ReactNode; updating?: boolean;
 }) {
   const [names, setNames] = useState<Record<string, string>>({});
   const remember = (id: string, label?: string) => { if (id && label) setNames((n) => ({ ...n, [id]: label })); };
@@ -54,6 +54,7 @@ export function AttendanceScopeFilters({ value, onChange, onClear, lockBatch, ex
           {(value.from || value.to) && <Button className="mt-2" variant="ghost" size="xs" icon={<X size={13} aria-hidden />} onClick={() => onChange({ from: '', to: '' })}>Clear dates</Button>}
         </Popover>
         {extra}
+        <Updating active={updating} />
       </div>
       <FilterChips chips={chips} onClear={onClear} />
     </div>

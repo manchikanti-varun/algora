@@ -13,11 +13,11 @@ const TRAINER_PAGE_SIZE = 100;
 export default function Page() {
   const [u, setU] = useUrlState({ tab: 'requests', status: PENDING, page: '1', tpage: '1', q: '' });
   const page = Number(u.page) || 1; const tpage = Number(u.tpage) || 1;
-  const reqs = useApi<Paged<Req>>(`/trainer-requests${qs({ status: u.status, page })}`);
+  const reqs = useApi<Paged<Req>>(`/trainer-requests${qs({ status: u.status, page })}`, { keep: true });
   // The pending count in the tab label stays correct while another status is being viewed.
   const pendingOther = useApi<Paged<Req>>(u.status === PENDING ? null : `/trainer-requests${qs({ status: PENDING, pageSize: 1 })}`);
   const pendingCount = u.status === PENDING ? reqs.data?.total : pendingOther.data?.total;
-  const trainers = useApi<Paged<Trainer>>(`/trainers${qs({ page: tpage, pageSize: TRAINER_PAGE_SIZE })}`);
+  const trainers = useApi<Paged<Trainer>>(`/trainers${qs({ page: tpage, pageSize: TRAINER_PAGE_SIZE })}`, { keep: true });
   const toast = useToast(); const confirm = useConfirm();
   const [reject, setReject] = useState<Req | null>(null); const [reason, setReason] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
@@ -45,7 +45,7 @@ export default function Page() {
             options={[{ value: PENDING, label: 'Awaiting approval' }, { value: 'APPROVED', label: 'Approved' }, { value: 'REJECTED', label: 'Rejected' }]} />}>
           {reqs.error ? <ErrorState message={reqs.error} retry={reqs.reload} /> : !reqs.data ? <TableSkeleton /> : (
             <>
-              <DataTable rows={reqs.data.items} rowKey={(r) => r._id} caption="Trainer access requests"
+              <DataTable updating={reqs.updating} rows={reqs.data.items} rowKey={(r) => r._id} caption="Trainer access requests"
                 empty={<EmptyState compact title="No requests" body={u.status === PENDING ? 'New trainer requests appear here.' : undefined} />} columns={[
                   { key: 'name', header: 'Applicant', cell: (r) => <div><p className="font-medium">{r.fullName}</p><p className="text-xs text-fg-subtle">{r.email}</p></div> },
                   { key: 'org', header: 'Organisation', cell: (r) => r.college ?? '—' },
@@ -68,7 +68,7 @@ export default function Page() {
           actions={<SearchInput value={u.q} onChange={(v) => setU({ q: v })} label="Search trainers" placeholder="Search name, email or ID" />}>
           {trainers.error ? <ErrorState message={trainers.error} retry={trainers.reload} /> : !trainers.data ? <TableSkeleton /> : (
             <>
-              <DataTable rows={shown} rowKey={(t) => t._id} caption="Trainers"
+              <DataTable updating={trainers.updating} rows={shown} rowKey={(t) => t._id} caption="Trainers"
                 empty={<EmptyState compact title={q ? 'No trainers match your search' : 'No trainers yet'} body={q ? 'Search covers the trainers loaded on this page.' : 'Approved trainers appear here.'} action={q ? <Button variant="secondary" size="sm" onClick={() => setU({ q: '' })}>Clear search</Button> : undefined} />}
                 columns={[
                   { key: 'name', header: 'Trainer', cell: (t) => <div><p className="font-medium">{t.fullName}</p><p className="text-xs text-fg-subtle">{t.email}</p></div> },

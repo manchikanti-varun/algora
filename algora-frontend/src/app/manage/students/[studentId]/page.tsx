@@ -3,9 +3,10 @@ import { KeyRound } from 'lucide-react';
 import { useParams, useSearchParams } from 'next/navigation';
 import { useState } from 'react';
 import { Button, Card, DataTable, DescriptionList, EmptyState, ErrorState, fmtDate, fmtDateTime, Grid, Input, Menu, Modal, Notice, PageHeader, PageSkeleton, Pagination, ProgressBar, StatCard, StatusBadge, Textarea, timeAgo, useConfirm, useToast } from '@/components/ui';
+import { useAction } from '@/hooks/useAction';
 import { useApi } from '@/hooks/useApi';
 import { useTrackRecent } from '@/hooks/useRecent';
-import { api, errorMessage } from '@/lib/api';
+import { api } from '@/lib/api';
 import { isAdmin, useAuth } from '@/lib/auth';
 import { fromLabel, safeNext } from '@/lib/nav';
 import { StudentAttendancePanel } from '@/components/attendance/StudentAttendancePanel';
@@ -31,13 +32,14 @@ export default function Page() {
   const [revoke, setRevoke] = useState(false); const [reason, setReason] = useState('');
   const [fixOpen, setFixOpen] = useState(false); const [fixName, setFixName] = useState(''); const [fixReason, setFixReason] = useState('');
   const [hPage, setHPage] = useState(1);
+  const act = useAction({ verify: async () => { await d.reload(); }, onError: (_key, message) => toast.error(message) });
   const s = d.data?.student;
   useTrackRecent(s ? { href: `/manage/students/${studentId}`, label: s.fullName, kind: 'Student' } : null);
   if (d.error) return <div className="space-y-6"><PageHeader title="Student" breadcrumbs={[back, { label: 'Student' }]} /><ErrorState message={d.error} retry={d.reload} /></div>;
-  if (!d.data || !s) return <PageSkeleton />;
+  if (!d.data || !s) return <PageSkeleton variant="detail" label="Loading student" />;
   const { link } = d.data;
   const admin = isAdmin(user);
-  const run = async (fn: () => Promise<unknown>, ok: string) => { try { await fn(); toast.success(ok); d.reload(); return true; } catch (e) { toast.error(errorMessage(e)); return false; } };
+  const run = async (fn: () => Promise<unknown>, ok: string, key = 'status') => !!(await act.run(key, async () => { await fn(); await d.reload(); return true; }, () => toast.success(ok)));
   const verified = new Set(d.data.history.map((h) => h.slug)).size;
   const connected = link.state === 'LINKED';
   const openFix = () => { setFixName(link.current?.username ?? ''); setFixReason(''); setFixOpen(true); };
@@ -54,8 +56,8 @@ export default function Page() {
             { label: 'Revoke connection', danger: true, onSelect: () => { setReason(''); setRevoke(true); }, hidden: !admin || link.state === 'UNLINKED' || link.state === 'REVOKED' },
           ]} />
           {admin && (s.status === 'ACTIVE'
-            ? <Button variant="danger" onClick={async () => { if (await confirm({ title: `Suspend ${s.fullName}?`, body: 'They are signed out and cannot use Algora until reactivated.', confirmLabel: 'Suspend', danger: true })) void run(() => api(`/students/${s._id}/status`, { method: 'PATCH', body: { status: 'SUSPENDED' } }), 'Student suspended'); }}>Suspend</Button>
-            : <Button onClick={() => run(() => api(`/students/${s._id}/status`, { method: 'PATCH', body: { status: 'ACTIVE' } }), 'Student reactivated')}>Reactivate</Button>)}
+            ? <Button variant="danger" loading={act.isPending('status')} onClick={async () => { if (await confirm({ title: `Suspend ${s.fullName}?`, body: 'They are signed out and cannot use Algora until reactivated.', confirmLabel: 'Suspend', danger: true })) void run(() => api(`/students/${s._id}/status`, { method: 'PATCH', body: { status: 'SUSPENDED' } }), 'Student suspended'); }}>Suspend</Button>
+              : <Button loading={act.isPending('status')} onClick={() => run(() => api(`/students/${s._id}/status`, { method: 'PATCH', body: { status: 'ACTIVE' } }), 'Student reactivated')}>Reactivate</Button>)}
         </>} />
       <Grid>
         <StatCard label="Verified problems" value={verified} hint="Across all courses, counted once" />
@@ -113,14 +115,14 @@ export default function Page() {
       </Card>
 
       <Modal open={revoke} onClose={() => setRevoke(false)} title="Revoke LeetCode connection"
-        footer={<><Button variant="secondary" onClick={() => setRevoke(false)}>Cancel</Button><Button variant="danger" disabled={reason.trim().length < 3} onClick={async () => { if (await run(() => api(`/students/${s._id}/leetcode/revoke`, { method: 'POST', body: { reason } }), 'Connection revoked')) setRevoke(false); }}>Revoke</Button></>}>
+        footer={<><Button variant="secondary" onClick={() => setRevoke(false)}>Cancel</Button><Button variant="danger" loading={act.isPending('revoke')} disabled={reason.trim().length < 3} onClick={async () => { if (await run(() => api(`/students/${s._id}/leetcode/revoke`, { method: 'POST', body: { reason } }), 'Connection revoked', 'revoke')) setRevoke(false); }}>Revoke</Button></>}>
         <div className="space-y-3">
           <p className="text-sm text-fg-muted">Submissions from this account stop counting. They are kept for audit. The student can connect an account again.</p>
           <Textarea label="Reason (recorded in the audit log)" value={reason} onChange={(e) => setReason(e.target.value)} maxLength={300} hint="At least 3 characters." />
         </div>
       </Modal>
       <Modal open={fixOpen} onClose={() => setFixOpen(false)} title={connected ? 'Correct LeetCode username' : 'Connect LeetCode username'}
-        footer={<><Button variant="secondary" onClick={() => setFixOpen(false)}>Cancel</Button><Button disabled={!/^[A-Za-z0-9_-]{1,40}$/.test(fixName) || fixReason.trim().length < 3} onClick={async () => { if (await run(() => api(`/students/${s._id}/leetcode/username`, { method: 'POST', body: { username: fixName, reason: fixReason } }), 'Username saved')) setFixOpen(false); }}>Save</Button></>}>
+        footer={<><Button variant="secondary" onClick={() => setFixOpen(false)}>Cancel</Button><Button loading={act.isPending('fix')} disabled={!/^[A-Za-z0-9_-]{1,40}$/.test(fixName) || fixReason.trim().length < 3} onClick={async () => { if (await run(() => api(`/students/${s._id}/leetcode/username`, { method: 'POST', body: { username: fixName, reason: fixReason } }), 'Username saved', 'fix')) setFixOpen(false); }}>Save</Button></>}>
         <div className="space-y-3">
           <p className="text-sm text-fg-muted">Takes effect immediately and is recorded in the audit log. The student&apos;s standing consent is required. Problems from the previous account stop counting and are not transferred.</p>
           <Input label="LeetCode username" value={fixName} onChange={(e) => setFixName(e.target.value)} pattern="[A-Za-z0-9_\-]{1,40}" />

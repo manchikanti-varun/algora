@@ -12,7 +12,7 @@ const medal = (rank: number) => MEDAL[rank] ?? 'bg-subtle text-fg-muted';
  */
 export function LeaderboardTable({ path, query = {}, showRoll, showSync }: { path: string; query?: Record<string, string | undefined>; showRoll?: boolean; showSync?: boolean }) {
   const [page, setPage] = useState(1);
-  const b = useApi<Board & { me?: BoardRow | null; top3?: BoardRow[] }>(`${path}${qs({ ...query, page, pageSize: 25 })}`);
+  const b = useApi<Board & { me?: BoardRow | null; top3?: BoardRow[] }>(`${path}${qs({ ...query, page, pageSize: 25 })}`, { keep: true });
   if (b.error) return <ErrorState message={b.error} retry={b.reload} />;
   if (!b.data) return <TableSkeleton rows={8} />;
   const d = b.data;
@@ -38,7 +38,7 @@ export function LeaderboardTable({ path, query = {}, showRoll, showSync }: { pat
       )}
       {d.me && <p className="rounded-lg bg-accent-soft px-4 py-3 text-base font-semibold text-accent-fg">Your position: #{d.me.rank} · {d.me.points} points</p>}
       <div className="overflow-hidden rounded-lg border border-line">
-        <DataTable rows={d.items} rowKey={(r) => `${r.rank}-${r.name}-${r.rollNumber ?? ''}`} rowClassName={(r) => (r.isMe ? 'bg-accent-soft font-medium' : undefined)}
+        <DataTable updating={b.updating} rows={d.items} rowKey={(r) => `${r.rank}-${r.name}-${r.rollNumber ?? ''}`} rowClassName={(r) => (r.isMe ? 'bg-accent-soft font-medium' : undefined)}
           columnsKey={showRoll || showSync ? 'leaderboard-manage' : 'leaderboard-student'} caption="Leaderboard"
           empty={<EmptyState compact title="No ranked students yet" body={d.scope.problems ? 'Nobody has a verified problem in this scope yet.' : 'There are no problems to compare in this scope yet.'} />}
           columns={[

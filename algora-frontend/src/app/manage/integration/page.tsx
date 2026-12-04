@@ -187,12 +187,12 @@ function SyncHistoryTab() {
   const [u, setU] = useUrlState({ hpage: '1' });
   const page = Number(u.hpage) || 1;
   // Loaded only when this tab is opened. Reads Algora's own log; it never contacts LeetCode.
-  const h = useApi<Paged<SyncLog>>(`/audit-logs/sync-logs${qs({ page, pageSize: 25 })}`);
+  const h = useApi<Paged<SyncLog>>(`/audit-logs/sync-logs${qs({ page, pageSize: 25 })}`, { keep: true });
   return (
     <Card flush title="Sync history" description="Recent update runs, newest first. Logs are kept for 60 days.">
       {h.error ? <ErrorState message={h.error} retry={h.reload} /> : !h.data ? <TableSkeleton /> : (
         <>
-          <DataTable rows={h.data.items} rowKey={(x) => x._id} caption="Sync history" empty={<EmptyState compact title="No sync runs recorded" />} columns={[
+          <DataTable updating={h.updating} rows={h.data.items} rowKey={(x) => x._id} caption="Sync history" empty={<EmptyState compact title="No sync runs recorded" />} columns={[
             { key: 'at', header: 'Started', cell: (x) => fmtDateTime(x.startedAt) },
             { key: 'k', header: 'Run', cell: (x) => x.kind === 'JOB' ? 'Queue run' : 'Student update' },
             { key: 's', header: 'Student', optional: true, cell: (x) => who(x.studentId) },
@@ -452,7 +452,7 @@ const who = (s?: { _id?: string; fullName: string; rollNumber: string } | null) 
 function JobsTab({ d }: { d: Overview }) {
   const [u, setU] = useUrlState({ jstatus: 'FAILED', jpage: '1' });
   const page = Number(u.jpage) || 1;
-  const j = useApi<Paged<Job>>(`/leetcode/integration/jobs${qs({ status: u.jstatus, page, pageSize: 15 })}`);
+  const j = useApi<Paged<Job>>(`/leetcode/integration/jobs${qs({ status: u.jstatus, page, pageSize: 15 })}`, { keep: true });
   const l = d.queue.latencyMs; const q = d.queue;
   return (
     <div className="space-y-4">
@@ -482,7 +482,7 @@ function JobsTab({ d }: { d: Overview }) {
         options={['FAILED', 'CANCELLED', 'QUEUED', 'RUNNING', 'SUCCEEDED'].map((t) => ({ value: t, label: statusLabel(t) }))} />}>
         {j.error ? <ErrorState message={j.error} retry={j.reload} /> : !j.data ? <TableSkeleton /> : (
           <>
-            <DataTable rows={j.data.items} rowKey={(x) => x._id} caption="Update jobs" empty={<EmptyState compact title={`No ${statusLabel(u.jstatus).toLowerCase()} jobs`} />} columns={[
+            <DataTable updating={j.updating} rows={j.data.items} rowKey={(x) => x._id} caption="Update jobs" empty={<EmptyState compact title={`No ${statusLabel(u.jstatus).toLowerCase()} jobs`} />} columns={[
               { key: 'w', header: 'Queued', cell: (x) => fmtDateTime(x.enqueuedAt) },
               { key: 's', header: 'Student', cell: (x) => who(x.studentId) },
               { key: 't', header: 'Trigger', cell: (x) => <span className="text-xs text-fg-muted">{x.trigger === 'ADMIN' ? 'Super Admin bulk sync' : x.trigger}</span> },
@@ -499,13 +499,13 @@ function JobsTab({ d }: { d: Overview }) {
 function Gaps() {
   const [u, setU] = useUrlState({ gpage: '1' });
   const page = Number(u.gpage) || 1;
-  const g = useApi<Paged<Gap> & { note?: string }>(`/leetcode/integration/gaps${qs({ page })}`);
+  const g = useApi<Paged<Gap> & { note?: string }>(`/leetcode/integration/gaps${qs({ page })}`, { keep: true });
   return (
     <Card flush title="Incomplete submission history" description="Not an accusation. Older accepted submissions may not be recoverable.">
       {g.error ? <ErrorState message={g.error} retry={g.reload} /> : !g.data ? <TableSkeleton /> : (
         <>
           {g.data.note && <p className="border-b border-line px-4 py-2.5 text-xs text-fg-muted">{g.data.note}</p>}
-          <DataTable rows={g.data.items} rowKey={(x) => x._id} caption="Students with incomplete history" empty={<EmptyState compact title="No incomplete histories" />} columns={[
+          <DataTable updating={g.updating} rows={g.data.items} rowKey={(x) => x._id} caption="Students with incomplete history" empty={<EmptyState compact title="No incomplete histories" />} columns={[
             { key: 's', header: 'Student', cell: (x) => who({ _id: x._id, fullName: x.fullName, rollNumber: x.rollNumber }) },
             { key: 'g', header: 'Gap observed', cell: (x) => fmtDateTime(x.sync?.lastGapAt) },
             { key: 'l', header: 'Last successful update', cell: (x) => timeAgo(x.sync?.lastSuccessAt) },
@@ -520,13 +520,13 @@ const EVENT_TYPES = ['FAILOVER', 'PROVIDER_ERROR', 'UPSTREAM_BLOCK', 'CIRCUIT_OP
 function Events() {
   const [u, setU] = useUrlState({ epage: '1', etype: '' });
   const page = Number(u.epage) || 1;
-  const e = useApi<Paged<Ev>>(`/leetcode/integration/events${qs({ page, type: u.etype, pageSize: 25 })}`);
+  const e = useApi<Paged<Ev>>(`/leetcode/integration/events${qs({ page, type: u.etype, pageSize: 25 })}`, { keep: true });
   return (
     <Card flush title="Failover history and recent errors" actions={<InlineSelect label="Event type" value={u.etype} onChange={(v) => setU({ etype: v, epage: '1' })}
       options={[{ value: '', label: 'All events' }, ...EVENT_TYPES.map((t) => ({ value: t, label: statusLabel(t) }))]} />}>
       {e.error ? <ErrorState message={e.error} retry={e.reload} /> : !e.data ? <TableSkeleton /> : (
         <>
-          <DataTable rows={e.data.items} rowKey={(x) => x._id} caption="Integration events" empty={<EmptyState compact title="No events" body="Failovers, provider errors, circuit changes and LeetCode blocks appear here (kept 30 days)." />} columns={[
+          <DataTable updating={e.updating} rows={e.data.items} rowKey={(x) => x._id} caption="Integration events" empty={<EmptyState compact title="No events" body="Failovers, provider errors, circuit changes and LeetCode blocks appear here (kept 30 days)." />} columns={[
             { key: 't', header: 'When', cell: (x) => fmtDateTime(x.at) },
             { key: 'y', header: 'Event', cell: (x) => <div className="space-y-0.5">
               <StatusBadge status={x.type === 'FAILOVER' || x.type === 'CIRCUIT_CLOSED' || x.type === 'HEALTH_CHECK' ? 'PARTIAL' : x.type === 'PROVIDER_ERROR' ? 'RATE_LIMITED' : 'FAILED'} label={statusLabel(x.type)} />
@@ -545,12 +545,12 @@ function Events() {
 function Conflicts() {
   const [u, setU] = useUrlState({ cpage: '1' });
   const page = Number(u.cpage) || 1;
-  const c = useApi<Paged<{ _id: string; type: string; submissionId?: string; slug?: string; expected?: unknown; received?: unknown; provider?: string; at: string; studentId?: { _id?: string; fullName: string; rollNumber: string } }>>(`/leetcode/integration/conflicts${qs({ page })}`);
+  const c = useApi<Paged<{ _id: string; type: string; submissionId?: string; slug?: string; expected?: unknown; received?: unknown; provider?: string; at: string; studentId?: { _id?: string; fullName: string; rollNumber: string } }>>(`/leetcode/integration/conflicts${qs({ page })}`, { keep: true });
   return (
     <Card flush title="Conflicting data" description="Conflicting data is never used to award verification.">
       {c.error ? <ErrorState message={c.error} retry={c.reload} /> : !c.data ? <TableSkeleton /> : (
         <>
-          <DataTable rows={c.data.items} rowKey={(x) => x._id} caption="Evidence conflicts" empty={<EmptyState compact title="No conflicts" />} columns={[
+          <DataTable updating={c.updating} rows={c.data.items} rowKey={(x) => x._id} caption="Evidence conflicts" empty={<EmptyState compact title="No conflicts" />} columns={[
             { key: 't', header: 'When', cell: (x) => fmtDateTime(x.at) },
             { key: 'y', header: 'Type', cell: (x) => <div><p className="text-[13px]">{statusLabel(x.type)}</p><p className="font-mono text-xs text-fg-subtle">{x.type}</p></div> },
             { key: 's', header: 'Student', cell: (x) => who(x.studentId) },

@@ -66,18 +66,21 @@ export default function Page() {
   }
   async function disconnect() {
     if (!(await confirm({ title: 'Request to disconnect your LeetCode account?', body: 'Your trainer or a Super Admin reviews the request. Until it is approved, Algora keeps verifying this account.', confirmLabel: 'Submit request' }))) return;
-    try { await api('/student/leetcode/link', { method: 'DELETE', body: { reason: 'Student requested disconnection' } }); toast.success('Disconnection requested. It will take effect once approved.'); setRequestVersion((value) => value + 1); } catch (er) { toast.error(errorMessage(er)); }
+    setBusy('disconnect');
+    try { await api('/student/leetcode/link', { method: 'DELETE', body: { reason: 'Student requested disconnection' } }); toast.success('Disconnection requested. It will take effect once approved.'); setRequestVersion((value) => value + 1); } catch (er) { toast.error(errorMessage(er)); } finally { setBusy(null); }
   }
   async function stopReading() {
     if (!(await confirm({ title: 'Stop reading your submissions?', body: 'Algora stops checking this account immediately and cancels queued updates. Your verified problems stay counted. The account association remains until a trainer or Super Admin reviews a disconnection request.', confirmLabel: 'Stop reading' }))) return;
-    try { await api('/student/leetcode/consent', { method: 'DELETE' }); toast.success('Algora has stopped reading your LeetCode submissions'); await reloadAll(); } catch (er) { toast.error(errorMessage(er)); }
+    setBusy('stop');
+    try { await api('/student/leetcode/consent', { method: 'DELETE' }); toast.success('Algora has stopped reading your LeetCode submissions'); await reloadAll(); } catch (er) { toast.error(errorMessage(er)); } finally { setBusy(null); }
   }
   async function deleteData() {
     if (!(await confirm({ title: 'Withdraw consent and delete your data?', body: 'This cannot be undone. Your verified problems are deleted and stop counting in rankings.', confirmLabel: 'Delete my data', danger: true }))) return;
+    setBusy('delete');
     try {
       const r = await api<{ evidence: number }>('/student/leetcode/data', { method: 'DELETE', body: { confirm: 'DELETE' } });
       toast.success(`Deleted ${r.evidence} verified problem record${r.evidence === 1 ? '' : 's'}`); await reloadAll(); setRequestVersion((value) => value + 1);
-    } catch (er) { toast.error(errorMessage(er)); }
+    } catch (er) { toast.error(errorMessage(er)); } finally { setBusy(null); }
   }
   return (
     <div className="max-w-3xl space-y-6">
@@ -130,8 +133,8 @@ export default function Page() {
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <Button variant="secondary" onClick={() => setShowLink(true)}>{connected ? 'Request username change' : 'Request connection'}</Button>
-                {connected && <Button variant="secondary" onClick={() => void stopReading()}>Stop reading submissions</Button>}
-                {link.current && <Button variant="ghost" onClick={() => void disconnect()}>Request disconnection</Button>}
+                {connected && <Button variant="secondary" loading={busy === 'stop'} loadingText="Stopping…" onClick={() => void stopReading()}>Stop reading submissions</Button>}
+                {link.current && <Button variant="ghost" loading={busy === 'disconnect'} loadingText="Sending request…" disabled={!!busy && busy !== 'disconnect'} onClick={() => void disconnect()}>Request disconnection</Button>}
               </div>
               {link.state === 'CONSENT_WITHDRAWN' && <Notice tone="info" title="You have stopped sharing submissions">Algora is not reading this account. Verified problems stay counted. Submit a connection request if you want to share again.</Notice>}
             </div>
@@ -165,7 +168,7 @@ export default function Page() {
         <div className="space-y-3 text-sm text-fg-muted">
           <p>{link?.consentedAt ? `You agreed to Algora reading your LeetCode submissions on ${fmtDate(link.consentedAt)}. ` : ''}Algora reads only public accepted submissions, to verify your problems.</p>
           <p>If you withdraw consent, your LeetCode account is disconnected and your verified problems are permanently deleted. Algora keeps a record that you connected and consented.</p>
-          <Button variant="danger" size="sm" onClick={() => void deleteData()}>Withdraw consent and delete my data</Button>
+          <Button variant="danger" size="sm" loading={busy === 'delete'} loadingText="Deleting…" onClick={() => void deleteData()}>Withdraw consent and delete my data</Button>
         </div>
       </Card>
     </div>

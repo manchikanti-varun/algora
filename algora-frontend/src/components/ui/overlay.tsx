@@ -4,6 +4,7 @@ import { usePathname } from 'next/navigation';
 import { CheckCircle2, Info, MoreHorizontal, X, XCircle } from 'lucide-react';
 import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { Button, buttonClass, type Size, type Variant } from './button';
+import { LinkPending } from './async';
 import { cx } from './format';
 
 // ---------- Modal ----------
@@ -186,7 +187,7 @@ export function LinkTabs({ items, label }: { items: { href: string; label: strin
       {items.map((i) => {
         const on = i.exact ? path === i.href : path === i.href || path.startsWith(i.href + '/');
         return <Link key={i.href} href={i.href} aria-current={on ? 'page' : undefined}
-          className={cx('-mb-px whitespace-nowrap border-b-2 px-2.5 pb-2.5 pt-1 text-sm font-medium transition-colors', on ? 'border-accent text-fg' : 'border-transparent text-fg-muted hover:text-fg')}>{i.label}</Link>;
+          className={cx('relative -mb-px whitespace-nowrap border-b-2 px-2.5 pb-2.5 pt-1 text-sm font-medium transition-colors', on ? 'border-accent text-fg' : 'border-transparent text-fg-muted hover:text-fg')}>{i.label}<LinkPending className="absolute right-0 top-0 !size-2.5 !border" /></Link>;
       })}
     </nav>
   );
@@ -214,6 +215,10 @@ export function UIProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<ToastT[]>([]);
   const dismiss = useCallback((id: number) => setToasts((t) => t.filter((x) => x.id !== id)), []);
   const push = useCallback((tone: ToastTone, text: string, action?: ToastAction) => {
+    // A write with an unknown outcome: offer to reload the page so the user sees the real state before trying again.
+    if (!action && tone !== 'success' && text.startsWith('Couldn’t confirm the update') && typeof window !== 'undefined') {
+      action = { label: 'Reload to check', onClick: () => window.location.reload() };
+    }
     const id = Date.now() + Math.random();
     setToasts((t) => [...t.slice(-2), { id, tone, text, action }]);
     setTimeout(() => dismiss(id), action ? 8000 : tone === 'error' ? 7000 : 4500);

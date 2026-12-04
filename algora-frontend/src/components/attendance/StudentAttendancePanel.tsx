@@ -24,7 +24,7 @@ export function StudentAttendancePanel({ studentId, compact = false }: { student
   const [to, setTo] = useState('');
   const [batchId, setBatchId] = useState('');
   const [sessionType, setSessionType] = useState('');
-  const d = useApi<StudentAttendance>(`/attendance/students/${studentId}${qs({ from, to, batchId, sessionType })}`);
+  const d = useApi<StudentAttendance>(`/attendance/students/${studentId}${qs({ from, to, batchId, sessionType })}`, { keep: true });
   if (d.error) return <ErrorState message={d.error} retry={d.reload} />;
   if (!d.data) return <PageSkeleton />;
   const s = d.data.summary;
@@ -67,10 +67,10 @@ export function StudentAttendancePanel({ studentId, compact = false }: { student
           </div>
           <div className="grid gap-6 lg:grid-cols-2">
             <Card title="Daily attendance" description="A session that was never recorded is not an absence" flush>
-              <DataTable columns={dailyColumns} rows={d.data.daily} rowKey={(r) => r.date} caption="Daily attendance" empty={<EmptyState compact title="No attendance recorded" />} />
+              <DataTable updating={d.updating} columns={dailyColumns} rows={d.data.daily} rowKey={(r) => r.date} caption="Daily attendance" empty={<EmptyState compact title="No attendance recorded" />} />
             </Card>
             <Card title="Attendance history" flush>
-              <DataTable columns={historyColumns} rows={d.data.history} rowKey={(r) => `${r.attendanceDate}-${r.sessionType}`} caption="Attendance history" empty={<EmptyState compact title="No attendance recorded" />} />
+              <DataTable updating={d.updating} columns={historyColumns} rows={d.data.history} rowKey={(r) => `${r.attendanceDate}-${r.sessionType}`} caption="Attendance history" empty={<EmptyState compact title="No attendance recorded" />} />
             </Card>
           </div>
         </>

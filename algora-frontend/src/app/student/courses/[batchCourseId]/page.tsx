@@ -1,7 +1,7 @@
 'use client';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
-import { Badge, ButtonLink, Card, EmptyState, ErrorState, PageHeader, PageSkeleton, ProgressBar } from '@/components/ui';
+import { Badge, ButtonLink, Card, EmptyState, ErrorState, PageHeader, PageSkeleton, ProgressBar, LinkPending } from '@/components/ui';
 import { useSync } from '@/components/student/SyncProvider';
 import type { Dashboard } from '@/components/student/types';
 import { useApi } from '@/hooks/useApi';
@@ -9,9 +9,10 @@ import { qs } from '@/lib/api';
 export default function Page() {
   const { batchCourseId } = useParams<{ batchCourseId: string }>();
   const { version } = useSync();
-  const d = useApi<Dashboard>(`/student/dashboard${qs({ batchCourseId, v: version })}`);
+  // Kept on screen while it refreshes after a progress update (version change); a different course never shows old data.
+  const d = useApi<Dashboard>(`/student/dashboard${qs({ batchCourseId, v: version })}`, { keep: `course:${batchCourseId}` });
   if (d.error) return <ErrorState message={d.error} retry={d.reload} />;
-  if (!d.data) return <PageSkeleton />;
+  if (!d.data) return <PageSkeleton variant="list" rows={6} label="Loading course" />;
   const { selected, summary: s, chapters } = d.data;
   if (!selected || selected.batchCourseId !== batchCourseId) {
     return (
@@ -39,7 +40,7 @@ export default function Page() {
                 <Link href={`/student/chapters/${c.chapterId}?batchCourseId=${batchCourseId}`} prefetch={false} className="block px-4 py-3 transition-colors hover:bg-hover">
                   <div className="mb-1.5 flex items-center justify-between gap-3 text-sm">
                     <span className="flex min-w-0 gap-2"><span className="w-5 shrink-0 tabular-nums text-fg-subtle">{i + 1}.</span><span className="truncate font-medium text-fg">{c.title}</span></span>
-                    <span className="flex shrink-0 items-center gap-2 tabular-nums text-[13px] text-fg-muted">{c.feedbackOpen && <Badge tone="info">Feedback open</Badge>}{c.solved} / {c.total} verified</span>
+                    <span className="flex shrink-0 items-center gap-2 tabular-nums text-[13px] text-fg-muted"><LinkPending />{c.feedbackOpen && <Badge tone="info">Feedback open</Badge>}{c.solved} / {c.total} verified</span>
                   </div>
                   <ProgressBar value={c.completionPct} size="sm" label={`${c.title} progress`} className="pl-7" />
                 </Link>

@@ -2,10 +2,10 @@
 
 import { useState } from 'react';
 import { CatalogBrowser } from '@/components/manage/ProblemLibrary';
-import { Button, Card, Checkbox, DataTable, fmtDateTime, Input, Menu, Modal, Notice, PageHeader, Select, useToast } from '@/components/ui';
+import { Button, Card, Checkbox, DataTable, DownloadButton, fmtDateTime, Input, Menu, Modal, Notice, PageHeader, Select, useToast } from '@/components/ui';
 import { useApi } from '@/hooks/useApi';
 import { useAuth } from '@/lib/auth';
-import { api, download, errorMessage } from '@/lib/api';
+import { api, errorMessage } from '@/lib/api';
 
 type ImportResult = {
   applied: boolean;
@@ -84,7 +84,7 @@ function CatalogImport({ onClose, onImport }: { onClose: () => void; onImport: (
   return <Modal open title="Import problem metadata" onClose={() => { if (!busy) onClose(); }}>
     <div className="space-y-3">
       <p className="text-sm text-fg-muted">Use a dataset with reuse rights for the problem metadata. Include titles, links and identifiers only.</p>
-      <Button variant="secondary" size="sm" onClick={() => void download('/problem-library/template').catch((e) => setError(errorMessage(e)))}>Download CSV template</Button>
+      <DownloadButton path="/problem-library/template" icon={null}>Download CSV template</DownloadButton>
       <Input label="Source and access reference" value={source} maxLength={150} disabled={busy}
         onChange={(e) => { setSource(e.target.value); setResult(null); }} />
       <div className="rounded-md border border-dashed border-line-strong p-3" onDragOver={(e) => e.preventDefault()}

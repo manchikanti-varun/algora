@@ -15,7 +15,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
   const base = `/manage/batches/${batchId}`;
   useTrackRecent(b.data ? { href: base, label: b.data.name, kind: 'Batch' } : null);
   if (b.error) return <ErrorState message={b.error} retry={b.reload} />;
-  if (!b.data) return <PageSkeleton />;
+  if (!b.data) return <PageSkeleton variant="detail" label="Loading batch" />;
   const batch = b.data;
   const sub = path.startsWith(base) ? path.slice(base.length) : '';
   // Everything that belongs to this batch, in the order a manager works: people, content, access, feedback, attendance, results.

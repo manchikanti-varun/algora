@@ -18,10 +18,10 @@ export default function Page() {
   const [tab, setTab] = useState('trend');
   const [sort, setSort] = useState<{ key: SortKey; dir: 'asc' | 'desc' }>({ key: 'percentage', dir: 'desc' });
   const range = { batchId: filters.batchId, collegeId: filters.collegeId, from: filters.from, to: filters.to, sessionType: filters.sessionType };
-  const daily = useApi<{ days: DailyRow[] }>(filters.from && filters.to ? `/attendance/analytics/daily${qs(range)}` : null);
-  const batches = useApi<{ items: BatchAttendanceRow[]; weighted: { eligible: number; present: number; percentage: number | null } }>(`/attendance/analytics/batches${qs(range)}`);
-  const colleges = useApi<{ items: CollegeRow[]; weighted: { eligible: number; present: number; percentage: number | null } }>(`/attendance/analytics/colleges${qs(range)}`);
-  const low = useApi<{ items: LowAttendanceRow[]; total: number; threshold: number }>(`/attendance/analytics/low${qs({ ...range, threshold: filters.threshold, pageSize: 100 })}`);
+  const daily = useApi<{ days: DailyRow[] }>(filters.from && filters.to ? `/attendance/analytics/daily${qs(range)}` : null, { keep: true });
+  const batches = useApi<{ items: BatchAttendanceRow[]; weighted: { eligible: number; present: number; percentage: number | null } }>(`/attendance/analytics/batches${qs(range)}`, { keep: true });
+  const colleges = useApi<{ items: CollegeRow[]; weighted: { eligible: number; present: number; percentage: number | null } }>(`/attendance/analytics/colleges${qs(range)}`, { keep: true });
+  const low = useApi<{ items: LowAttendanceRow[]; total: number; threshold: number }>(`/attendance/analytics/low${qs({ ...range, threshold: filters.threshold, pageSize: 100 })}`, { keep: true });
   const clear = () => setFilters({ batchId: '', collegeId: '', sessionType: '' });
   const dayRows = daily.data?.days ?? [];
   const sum = (pick: (d: DailyRow) => { eligible: number; present: number } | null) => dayRows.reduce((a, d) => { const v = pick(d); return v ? { eligible: a.eligible + v.eligible, present: a.present + v.present } : a; }, { eligible: 0, present: 0 });
@@ -72,7 +72,7 @@ export default function Page() {
     <div className="space-y-6">
       <PageHeader title="Attendance analytics" subtitle="Daily, weekly, monthly and batch-wise attendance. Recorded sessions only." />
       <AttendanceTabs />
-      <AttendanceScopeFilters value={filters} onChange={(patch) => setFilters(patch)} onClear={clear}
+      <AttendanceScopeFilters value={filters} onChange={(patch) => setFilters(patch)} onClear={clear} updating={batches.updating || colleges.updating || low.updating || daily.updating}
         extra={<InlineSelect label="Low attendance threshold" value={filters.threshold} onChange={(threshold) => setFilters({ threshold })}
           options={[{ value: '90', label: 'Below 90%' }, { value: '80', label: 'Below 80%' }, { value: '75', label: 'Below 75%' }, { value: '60', label: 'Below 60%' }, { value: '50', label: 'Below 50%' }]} />} />
       {!filters.from || !filters.to ? <ErrorState title="Choose a date range" message="Select a start and end date to analyse attendance." /> : (
@@ -94,18 +94,18 @@ export default function Page() {
           ]} />
           {tab === 'trend' && (
             <Card flush>
-              <DataTable columns={dailyColumns} rows={dayRows} rowKey={(r) => r.date} caption="Daily attendance" />
+              <DataTable updating={daily.updating} columns={dailyColumns} rows={dayRows} rowKey={(r) => r.date} caption="Daily attendance" />
             </Card>
           )}
           {tab === 'batches' && (
             <Card flush footer={batches.data && <p className="text-xs text-fg-subtle">Weighted overall for the selected filters: {attendancePct(batches.data.weighted.percentage)} across {batches.data.weighted.eligible} opportunities.</p>}>
-              {batches.error ? <ErrorState message={batches.error} retry={batches.reload} /> : <DataTable columns={batchColumns} rows={sortedBatches} rowKey={(r) => r.batchId} sort={sort} onSort={onSort} caption="Batch attendance comparison" />}
+              {batches.error ? <ErrorState message={batches.error} retry={batches.reload} /> : <DataTable updating={batches.updating} columns={batchColumns} rows={sortedBatches} rowKey={(r) => r.batchId} sort={sort} onSort={onSort} caption="Batch attendance comparison" />}
             </Card>
           )}
           {tab === 'colleges' && (
             <Card flush footer={colleges.data && <p className="text-xs text-fg-subtle">Weighted overall: {attendancePct(colleges.data.weighted.percentage)}.</p>}>
               {colleges.error ? <ErrorState message={colleges.error} retry={colleges.reload} /> : (
-                <DataTable rows={colleges.data?.items ?? []} rowKey={(r) => `${r.collegeId}-${r.batchId}`} caption="College attendance"
+                <DataTable updating={colleges.updating} rows={colleges.data?.items ?? []} rowKey={(r) => `${r.collegeId}-${r.batchId}`} caption="College attendance"
                   columns={[
                     { key: 'college', header: 'College', cell: (r) => r.college },
                     { key: 'batch', header: 'Batch', cell: (r) => r.batch },
@@ -124,7 +124,7 @@ export default function Page() {
                   options={[{ value: '90', label: 'Below 90%' }, { value: '80', label: 'Below 80%' }, { value: '75', label: 'Below 75%' }, { value: '60', label: 'Below 60%' }, { value: '50', label: 'Below 50%' }]} />
                 <span className="text-[13px] text-fg-muted">Students with no recorded sessions are never flagged.</span>
               </div>
-              {low.error ? <ErrorState message={low.error} retry={low.reload} /> : <DataTable columns={lowColumns} rows={low.data?.items ?? []} rowKey={(r) => `${r.studentId}-${r.batchId}`} caption="Low attendance students" />}
+              {low.error ? <ErrorState message={low.error} retry={low.reload} /> : <DataTable updating={low.updating} columns={lowColumns} rows={low.data?.items ?? []} rowKey={(r) => `${r.studentId}-${r.batchId}`} caption="Low attendance students" />}
             </Card>
           )}
         </>

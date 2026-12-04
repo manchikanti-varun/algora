@@ -1,6 +1,7 @@
 'use client';
 import { useState } from 'react';
-import { Button, Card, Combobox, DataTable, EmptyState, ErrorState, InlineSelect, Input, Menu, Modal, PageHeader, Pagination, SearchInput, StatusBadge, TableSkeleton, useConfirm, useToast } from '@/components/ui';
+import { Button, Card, Combobox, DataTable, EmptyState, ErrorState, InlineSelect, Input, Menu, Modal, PageHeader, Pagination, SearchInput, StatusBadge, TableSkeleton, useConfirm, useToast, Updating } from '@/components/ui';
+import { useAction } from '@/hooks/useAction';
 import { useApi, useDebounced } from '@/hooks/useApi';
 import { useUrlState } from '@/hooks/useUrlState';
 import { api, errorMessage, qs } from '@/lib/api';
@@ -13,8 +14,9 @@ export default function Page() {
   const [u, setU] = useUrlState({ q: '', status: '', page: '1' });
   const page = Number(u.page) || 1;
   const dq = useDebounced(u.q);
-  const list = useApi<Paged<College>>(`/colleges${qs({ q: dq, status: u.status, page })}`);
+  const list = useApi<Paged<College>>(`/colleges${qs({ q: dq, status: u.status, page })}`, { keep: true });
   const toast = useToast();
+  const rowAct = useAction({ onError: (_key, message) => toast.error(message) });
   const confirm = useConfirm();
   const [edit, setEdit] = useState<CollegeEdit | null>(null);
   const [merge, setMerge] = useState<{ source: College; targetId: string } | null>(null);
@@ -51,12 +53,10 @@ export default function Page() {
   }
   async function setStatus(c: College, status: 'ACTIVE' | 'ARCHIVED', undo = true) {
     if (status === 'ARCHIVED' && !(await confirm({ title: `Archive ${c.name}?`, body: 'Existing batches and students keep their college association. New selections will not offer this college.', confirmLabel: 'Archive' }))) return;
-    try {
-      await api(`/colleges/${c._id}`, { method: 'PATCH', body: { status } });
+    void rowAct.run(c._id, async () => { await api(`/colleges/${c._id}`, { method: 'PATCH', body: { status } }); await list.reload(); }, () => {
       if (status === 'ARCHIVED' && undo) toast.success('College archived', { action: { label: 'Undo', onClick: () => void setStatus(c, 'ACTIVE', false) } });
       else toast.success(status === 'ACTIVE' ? 'College restored' : 'College archived');
-      void list.reload();
-    } catch (e) { toast.error(errorMessage(e)); }
+    });
   }
   return (
     <div>
@@ -67,7 +67,7 @@ export default function Page() {
         </div>
         {list.error ? <ErrorState message={list.error} retry={list.reload} /> : !list.data ? <TableSkeleton /> : (
           <>
-            <DataTable rows={list.data.items} rowKey={(c) => c._id} caption="Colleges"
+            <DataTable updating={list.updating} rows={list.data.items} rowKey={(c) => c._id} caption="Colleges"
               empty={<EmptyState compact title="No colleges found" body={u.q ? 'Try a different name, code or alias.' : 'Add a college before students register.'} action={u.q ? undefined : <Button size="sm" onClick={() => setEdit(emptyEdit())}>Add college</Button>} />}
               columns={[
                 { key: 'name', header: 'College', cell: (c) => <div className="min-w-0"><span className="font-medium">{c.name}</span>{c.code && <span className="ml-1.5 text-xs tabular-nums text-fg-subtle">[{c.code}]</span>}{!!c.aliases?.length && <span className="block truncate text-xs text-fg-subtle">Also known as {c.aliases.join(', ')}</span>}</div> },
@@ -75,11 +75,11 @@ export default function Page() {
                 { key: 'b', header: 'Batches', cell: (c) => <span className="tabular-nums">{c.batches}</span> },
                 { key: 'st', header: 'Status', cell: (c) => <StatusBadge status={c.mergedInto ? 'MERGED' : c.status} /> },
                 { key: 'a', header: <span className="sr-only">Actions</span>, align: 'right', cell: (c) => (
-                  <Menu label={`Actions for ${c.name}`} items={[
+                  <span className="inline-flex items-center gap-2"><Updating active={rowAct.isPending(c._id)} label="Saving…" /><Menu label={`Actions for ${c.name}`} items={[
                     { label: 'Edit college', onSelect: () => setEdit({ id: c._id, name: c.name, code: c.code ?? '', aliases: (c.aliases ?? []).join(', ') }) },
                     ...(!c.mergedInto && c.status === 'ACTIVE' ? [{ label: 'Merge duplicate into…', onSelect: () => setMerge({ source: c, targetId: '' }) }] : []),
                     ...(!c.mergedInto ? [c.status === 'ACTIVE' ? { label: 'Archive', onSelect: () => void setStatus(c, 'ARCHIVED') } : { label: 'Restore', onSelect: () => void setStatus(c, 'ACTIVE') }] : []),
-                  ]} />) },
+                  ]} /></span>) },
               ]} />
             <Pagination page={page} pageSize={list.data.pageSize} total={list.data.total} onPage={(p) => setU({ page: String(p) })} />
           </>

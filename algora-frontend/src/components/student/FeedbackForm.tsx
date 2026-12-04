@@ -1,8 +1,9 @@
 'use client';
 import { useEffect, useId, useState } from 'react';
-import { Button, Checkbox, Modal, Notice, Textarea } from '@/components/ui';
+import { ActionError, Button, Checkbox, Modal, Notice, SlowHint, Textarea } from '@/components/ui';
+import { useAction } from '@/hooks/useAction';
 import { useApi } from '@/hooks/useApi';
-import { api, errorMessage } from '@/lib/api';
+import { api } from '@/lib/api';
 interface FormInfo { open: boolean; submitted: boolean; revisitOptions: { value: string; label: string; kind: 'PROBLEM' | 'TOPIC' }[] }
 type Rating = number | 'DIDNT_ATTEND' | null;
 const BLOCKERS = [
@@ -39,9 +40,14 @@ export function FeedbackForm({ chapterId, batchCourseId, open, onClose, onSubmit
   const [confidence, setConfidence] = useState<Rating>(null);
   const [blockers, setBlockers] = useState<string[]>([]);
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const [busy, setBusy] = useState(false);
-  const [failure, setFailure] = useState('');
   const [done, setDone] = useState(false);
+  // Submitting is idempotent on the server. If the answer is lost, the form's own read tells whether the response was stored.
+  const action = useAction({ verify: async () => {
+    const latest = await api<FormInfo>(`/student/chapters/${chapterId}/feedback?batchCourseId=${batchCourseId}`);
+    info.setData(latest);
+    return latest.submitted;
+  } });
+  const busy = action.isPending('submit');
   const toggleBlocker = (key: string, on: boolean) => setBlockers((cur) => (on ? (key === 'NOTHING' ? ['NOTHING'] : [...cur.filter((b) => b !== 'NOTHING'), key]) : cur.filter((b) => b !== key)));
   async function submit() {
     const e: Record<string, string> = {};
@@ -52,11 +58,10 @@ export function FeedbackForm({ chapterId, batchCourseId, open, onClose, onSubmit
     setErrors(e);
     if (Object.keys(e).length) return;
     const revisit = (revisitPick === OTHER ? custom : revisitPick).trim();
-    setBusy(true); setFailure('');
-    try {
-      await api(`/student/chapters/${chapterId}/feedback`, { method: 'POST', body: { batchCourseId, answers: { classRating, labRating, learningFeedback: text.trim(), ...(revisit ? { revisit } : {}), confidence, blockers } } });
-      setDone(true); onSubmitted();
-    } catch (err) { setFailure(errorMessage(err)); } finally { setBusy(false); }
+    // The answers stay in state on failure, so a retry sends exactly what the student wrote.
+    await action.run('submit',
+      () => api(`/student/chapters/${chapterId}/feedback`, { method: 'POST', body: { batchCourseId, answers: { classRating, labRating, learningFeedback: text.trim(), ...(revisit ? { revisit } : {}), confidence, blockers } } }),
+      () => { setDone(true); onSubmitted(); });
   }
   const finished = done || info.data?.submitted;
   const already = info.data?.submitted === true;
@@ -65,13 +70,15 @@ export function FeedbackForm({ chapterId, batchCourseId, open, onClose, onSubmit
     <Modal open={open} onClose={onClose} wide title="Session feedback" description="Optional. It does not affect your progress, scores or access."
       footer={finished ? <Button onClick={onClose}>Close</Button> : <>
         <Button variant="secondary" onClick={onClose} disabled={busy}>Cancel</Button>
-        <Button onClick={() => void submit()} loading={busy} disabled={!info.data?.open}>Submit feedback</Button>
+        <Button onClick={() => void submit()} loading={busy} loadingText="Submitting…" disabled={!info.data?.open || action.check === 'checking'}>Submit feedback</Button>
       </>}>
-      {info.error ? <Notice tone="error">{info.error}</Notice> : !info.data ? <p className="text-sm text-fg-muted">Loading…</p> : finished ? (
+      {info.error ? <Notice tone="error" action={<Button size="sm" variant="secondary" onClick={() => void info.reload()}>Try again</Button>}>{info.error}</Notice>
+        : !info.data ? <div role="status"><p className="text-sm text-fg-muted">Loading…</p><SlowHint active /></div> : finished ? (
         <Notice tone="success" title="Feedback submitted">Thank you. You can only submit once for this chapter.</Notice>
       ) : !info.data.open ? <Notice tone="warn">Feedback is closed for this chapter.</Notice> : (
         <form className="space-y-5" onSubmit={(ev) => { ev.preventDefault(); void submit(); }} noValidate>
-          {failure && <Notice tone="error">{failure}</Notice>}
+          <ActionError state={action.state} retryLabel="Submit again" />
+          <SlowHint active={busy} />
           <RatingGroup legend="1. How would you rate today’s class?" value={classRating} onChange={setClass} allowSkip error={errors.class} />
           <RatingGroup legend="2. How would you rate today’s lab or practice?" value={labRating} onChange={setLab} allowSkip error={errors.lab} />
           <Textarea required label="3. What helped you learn today, or what’s one thing we should change for the next session?" hint="You can mention a person, example, or activity."

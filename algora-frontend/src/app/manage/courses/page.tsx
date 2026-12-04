@@ -2,7 +2,7 @@
 import { Plus } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { ButtonLink, Card, DataTable, EmptyState, ErrorState, fmtDate, InlineSelect, PageHeader, Pagination, SearchInput, StatusBadge, TableSkeleton } from '@/components/ui';
+import { ButtonLink, Card, DataTable, EmptyState, ErrorState, fmtDate, InlineSelect, PageHeader, Pagination, SearchInput, StatusBadge, TableSkeleton, LinkPending } from '@/components/ui';
 import { useApi, useDebounced } from '@/hooks/useApi';
 import { useUrlState } from '@/hooks/useUrlState';
 import { qs } from '@/lib/api';
@@ -15,14 +15,14 @@ export default function Page() {
   const [f, set] = useUrlState({ q: '', status: '', page: '1' });
   const page = Math.max(1, Number(f.page) || 1);
   const dq = useDebounced(f.q);
-  const list = useApi<Paged<Course>>(`/courses${qs({ q: dq, status: can ? f.status : '', page })}`);
+  const list = useApi<Paged<Course>>(`/courses${qs({ q: dq, status: can ? f.status : '', page })}`, { keep: true });
   const filtered = !!(f.q || f.status);
   const newCourse = can ? <ButtonLink href="/manage/courses/new" icon={<Plus size={16} aria-hidden />}>New course</ButtonLink> : null;
   return (
     <div>
       <PageHeader title="Courses" subtitle="Reusable course content. Add a course to any batch; chapter access is set per batch." actions={newCourse} />
       <Card flush>
-        <DataTable rows={list.data?.items ?? []} rowKey={(c) => c._id} caption="Courses" columnsKey="courses"
+        <DataTable updating={list.updating} rows={list.data?.items ?? []} rowKey={(c) => c._id} caption="Courses" columnsKey="courses"
           onRowClick={(c) => router.push(`/manage/courses/${c._id}`)}
           toolbar={<>
             <SearchInput value={f.q} onChange={(v) => set({ q: v, page: '' })} placeholder="Search courses" label="Search courses" />
@@ -36,7 +36,7 @@ export default function Page() {
                 action={filtered ? undefined : newCourse} />}
           columns={[
             { key: 't', header: 'Course', cell: (c) => <div className="min-w-0 max-w-sm">
-              <Link className="font-medium text-accent-fg hover:underline" href={`/manage/courses/${c._id}`}>{c.title}</Link>
+              <Link className="inline-flex items-center gap-1.5 font-medium text-accent-fg hover:underline" href={`/manage/courses/${c._id}`}>{c.title}<LinkPending className="!size-3" /></Link>
               {c.description && <p className="truncate text-[13px] text-fg-muted">{c.description}</p>}
             </div> },
             { key: 'ch', header: 'Chapters', cell: (c) => <span className="tabular-nums">{c.chapterCount ?? 0}</span> },

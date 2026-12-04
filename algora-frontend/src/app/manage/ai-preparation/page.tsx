@@ -1,9 +1,10 @@
 'use client';
 import { Suspense, useState, type FormEvent } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { Badge, Button, Card, Checkbox, DataTable, DifficultyBadge, ErrorState, Grid, Notice, PageHeader, Select, StatCard, StatusBadge, Tabs, Textarea, useToast } from '@/components/ui';
+import { Badge, Button, Card, Checkbox, DataTable, DifficultyBadge, DownloadButton, ErrorState, Grid, Notice, PageHeader, Select, StatCard, StatusBadge, Tabs, Textarea, useToast } from '@/components/ui';
+import { useAction } from '@/hooks/useAction';
 import { useApi } from '@/hooks/useApi';
-import { api, download, errorMessage, qs } from '@/lib/api';
+import { api, errorMessage, qs } from '@/lib/api';
 
 const base = '/ai/preparation';
 interface Option { _id: string; title: string; aiLanguage?: string }
@@ -41,6 +42,7 @@ function Workspace() {
   const [jobId, setJobId] = useState<string>();
   const [showUsage, setShowUsage] = useState(false);
   const toast = useToast();
+  const act = useAction({ onError: (_key, message) => toast.error(message) });
   const courses = useApi<{ items: Option[]; languages: string[]; more: boolean }>(`${base}/courses?page=${coursePage}`);
   const lang = chosenLanguage || courses.data?.items.find((item) => item._id === course)?.aiLanguage || 'Java';
   const chapters = useApi<{ items: Option[]; more: boolean }>(course && !library ? `${base}/courses/${course}/chapters?page=${chapterPage}` : null);
@@ -87,9 +89,9 @@ function Workspace() {
           {chapterPage > 1 && <Button size="sm" variant="ghost" onClick={() => setChapterPage(chapterPage - 1)}>Previous chapters</Button>}
           {chapters.data?.more && <Button size="sm" variant="ghost" onClick={() => setChapterPage(chapterPage + 1)}>More chapters</Button>}
         </div>}
-        {course && !library && doc?.canEdit && <Button size="sm" variant="ghost" onClick={() => void api(`${base}/courses/${course}/language`, {
-          method: 'PUT', body: { language: lang },
-        }).then(() => { toast.success('Course language saved'); void courses.reload(); }).catch((e) => toast.error(errorMessage(e)))}>Set as course language</Button>}
+        {course && !library && doc?.canEdit && <Button size="sm" variant="ghost" loading={act.isPending('language')} loadingText="Saving…" onClick={() => void act.run('language', async () => {
+          await api(`${base}/courses/${course}/language`, { method: 'PUT', body: { language: lang } }); await courses.reload();
+        }, () => toast.success('Course language saved'))}>Set as course language</Button>}
         <details className="mt-3 rounded-lg border border-line">
           <summary className="cursor-pointer px-3 py-2 text-sm font-medium text-fg">Optional teaching notes</summary>
           <div className="border-t border-line p-3">
@@ -127,15 +129,15 @@ function Workspace() {
             <Button variant="secondary" disabled={!canGenerate || !picked.length} onClick={() => void generate('selected')}>Prepare selected</Button>
             <Button variant="secondary" disabled={!canGenerate} onClick={() => void generate('refresh')}>Refresh outdated</Button>
             <Button variant="secondary" disabled={!canGenerate} onClick={() => void generate('retry')}>Retry failed</Button>
-            <Button variant="ghost" onClick={() => void download(`${base}/export${qs({ chapterId: chapter, language: lang })}`).catch((e) => toast.error(errorMessage(e)))}>Export chapter</Button>
+            <DownloadButton variant="ghost" size="md" icon={null} path={`${base}/export${qs({ chapterId: chapter, language: lang })}`}>Export chapter</DownloadButton>
           </div>
           {!doc.enabled && <Notice tone="warn">Generation is unavailable because the Staff workload is disabled or no eligible Groq configuration is active. Saved preparation remains accessible.</Notice>}
         </Card>
         {!!doc.jobs.length && <Card title="Generation progress" actions={<Button size="sm" variant="ghost" onClick={() => void view.reload()}>Refresh progress</Button>}>
           <ul className="space-y-2">{doc.jobs.map((job) => <li key={job._id} className="text-sm">
             <strong>{label(job.status)}</strong> · {job.tasks.filter((task) => ['DRAFT', 'REUSED'].includes(task.status)).length}/{job.tasks.length} complete
-            {job.status === 'PAUSED' && <Button size="sm" variant="secondary" onClick={() => void api(`${base}/jobs/${job._id}/resume`, { method: 'POST' }).then(view.reload).catch((e) => toast.error(errorMessage(e)))}>Resume job</Button>}
-            {job.active && job.status !== 'GENERATING' && <Button size="sm" variant="ghost" onClick={() => void api(`${base}/jobs/${job._id}/cancel`, { method: 'POST' }).then(view.reload).catch((e) => toast.error(errorMessage(e)))}>Cancel job</Button>}
+            {job.status === 'PAUSED' && <Button size="sm" variant="secondary" loading={act.isPending('resume')} onClick={() => void act.run('resume', async () => { await api(`${base}/jobs/${job._id}/resume`, { method: 'POST' }); await view.reload(); })}>Resume job</Button>}
+            {job.active && job.status !== 'GENERATING' && <Button size="sm" variant="ghost" loading={act.isPending('cancel')} loadingText="Cancelling…" onClick={() => void act.run('cancel', async () => { await api(`${base}/jobs/${job._id}/cancel`, { method: 'POST' }); await view.reload(); })}>Cancel job</Button>}
             <ul className="mt-1 pl-4">{job.tasks.map((task) => <li key={task.problemId ?? 'guide'}>
               {doc.problems.find((p) => p.id === task.problemId)?.title ?? 'Chapter guide'} · {label(task.status)}{task.error && ` · ${task.error}`}
             </li>)}</ul>
@@ -189,7 +191,7 @@ function MaterialView({ scope, generate, busy, enabled }: { scope: Scope; genera
       <div className="flex flex-wrap gap-2">
       <Button size="sm" variant="ghost" onClick={() => void view.reload()}>Reload material</Button>
       {material && <Button size="sm" variant="ghost" onClick={() => window.print()}>Print preparation</Button>}
-      <Button size="sm" variant="ghost" onClick={() => void download(`${base}/export${q}`).catch((e) => toast.error(errorMessage(e)))}>Export</Button>
+      <DownloadButton variant="ghost" icon={null} path={`${base}/export${q}`}>Export</DownloadButton>
       </div>
     </div>
     {tab === 'chat' ? <StaffChat scope={scope} enabled={enabled} /> : material ? (
@@ -291,6 +293,7 @@ function StaffChat({ scope, enabled }: { scope: Scope; enabled: boolean }) {
   const [consent, setConsent] = useState(false);
   const [busy, setBusy] = useState(false);
   const toast = useToast();
+  const act = useAction({ onError: (_key, message) => toast.error(message) });
   async function ask(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setBusy(true);
@@ -311,7 +314,7 @@ function StaffChat({ scope, enabled }: { scope: Scope; enabled: boolean }) {
     <Checkbox label="I understand the question and relevant context are sent to configured AI providers" description="Remove credentials, personal details and confidential information." checked={consent} onChange={(e) => setConsent(e.target.checked)} />
     <div className="flex flex-wrap gap-2">
       <Button type="submit" disabled={!enabled || !consent || !question.trim()} loading={busy}>Ask a follow-up</Button>
-      {!!thread.data?.turns.length && <Button variant="ghost" disabled={busy} onClick={() => void api(`${base}/conversations${qs({ ...scope })}`, { method: 'DELETE' }).then(thread.reload).catch((e) => toast.error(errorMessage(e)))}>Delete conversation</Button>}
+      {!!thread.data?.turns.length && <Button variant="ghost" disabled={busy} loading={act.isPending('delete')} onClick={() => void act.run('delete', async () => { await api(`${base}/conversations${qs({ ...scope })}`, { method: 'DELETE' }); await thread.reload(); })}>Delete conversation</Button>}
     </div>
   </form>;
 }

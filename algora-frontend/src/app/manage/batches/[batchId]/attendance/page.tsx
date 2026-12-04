@@ -1,11 +1,10 @@
 'use client';
-import { CalendarCheck2, Download, Plus, UsersRound } from 'lucide-react';
-import { Button, ButtonLink, Card, EmptyState, ErrorState, Grid, PageSkeleton, StatCard } from '@/components/ui';
+import { CalendarCheck2, Plus, UsersRound } from 'lucide-react';
+import { ButtonLink, Card, DownloadButton, EmptyState, ErrorState, Grid, PageSkeleton, StatCard } from '@/components/ui';
 import { SessionsTable } from '@/components/attendance/SessionsTable';
 import { useBatch } from '@/components/manage/BatchContext';
 import { useApi } from '@/hooks/useApi';
 import { attendancePct, type SessionSummary } from '@/lib/attendance';
-import { download } from '@/lib/api';
 
 interface Summary {
   batch: { _id: string; name: string; status: string }; enrolled: number;
@@ -33,7 +32,7 @@ export default function Page() {
         <ButtonLink href={`/manage/attendance/record?batchId=${batch._id}`} size="sm" icon={<Plus size={15} aria-hidden />}>Record attendance</ButtonLink>
         <ButtonLink href={`/manage/attendance/sessions?batchId=${batch._id}`} variant="secondary" size="sm">View attendance</ButtonLink>
         <ButtonLink href={`/manage/attendance/students?batchId=${batch._id}`} variant="secondary" size="sm">View student attendance</ButtonLink>
-        <Button variant="secondary" size="sm" icon={<Download size={15} aria-hidden />} onClick={() => { void download(`/attendance/export?type=batch&batchId=${batch._id}&format=xlsx`); }}>Export</Button>
+        <DownloadButton path={`/attendance/export?type=batch&batchId=${batch._id}&format=xlsx`}>Export</DownloadButton>
       </div>
       <Card title="Recent attendance sessions" description="Recorded for this batch" flush>
         <SessionsTable sessions={d.data.recent} empty={

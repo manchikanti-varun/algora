@@ -2,7 +2,7 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
-import { ButtonLink, Card, DataTable, EmptyState, ErrorState, fmtDate, InlineSelect, PageHeader, Pagination, SearchInput, StatusBadge, TableSkeleton } from '@/components/ui';
+import { ButtonLink, Card, DataTable, EmptyState, ErrorState, fmtDate, InlineSelect, PageHeader, Pagination, SearchInput, StatusBadge, TableSkeleton, LinkPending } from '@/components/ui';
 import { useApi, useDebounced } from '@/hooks/useApi';
 import { useUrlState } from '@/hooks/useUrlState';
 import { qs } from '@/lib/api';
@@ -19,7 +19,7 @@ export default function Page() {
   const dq = useDebounced(qInput);
   useEffect(() => { if (dq !== f.q) set({ q: dq, page: '1' }); }, [dq]); // eslint-disable-line react-hooks/exhaustive-deps
   const page = Math.max(1, Number(f.page) || 1);
-  const list = useApi<Paged<Batch>>(`/batches${qs({ q: f.q, status: f.status, page })}`);
+  const list = useApi<Paged<Batch>>(`/batches${qs({ q: f.q, status: f.status, page })}`, { keep: true });
   const filtered = !!(f.q || f.status);
   return (
     <div>
@@ -31,12 +31,12 @@ export default function Page() {
         </div>
         {list.error ? <ErrorState message={list.error} retry={list.reload} /> : !list.data ? <div className="p-4"><TableSkeleton /></div> : (
           <>
-            <DataTable rows={list.data.items} rowKey={(b) => b._id} onRowClick={(b) => router.push(`/manage/batches/${b._id}`)}
+            <DataTable updating={list.updating} rows={list.data.items} rowKey={(b) => b._id} onRowClick={(b) => router.push(`/manage/batches/${b._id}`)}
               empty={filtered
                 ? <EmptyState title="No matching batches" body="Try a different search or status." />
                 : <EmptyState title="No batches yet" body="Create a batch first. You can assign courses and enroll students afterwards." action={<ButtonLink href="/manage/batches/new">New batch</ButtonLink>} />}
               columns={[
-                { key: 'n', header: 'Batch', cell: (b) => <><Link className="font-medium text-fg hover:text-accent-fg hover:underline" href={`/manage/batches/${b._id}`}>{b.name}</Link>{b.college && <span className="block text-xs text-fg-subtle">{b.college}</span>}</> },
+                { key: 'n', header: 'Batch', cell: (b) => <><Link className="inline-flex items-center gap-1.5 font-medium text-fg hover:text-accent-fg hover:underline" href={`/manage/batches/${b._id}`}>{b.name}<LinkPending className="!size-3" /></Link>{b.college && <span className="block text-xs text-fg-subtle">{b.college}</span>}</> },
                 { key: 'st', header: 'Status', cell: (b) => <StatusBadge status={b.status} /> },
                 { key: 'd', header: 'Dates', optional: true, cell: (b) => b.startDate ? `${fmtDate(b.startDate)} – ${fmtDate(b.endDate)}` : '—' },
                 { key: 's', header: 'Students', cell: (b) => <span className="tabular-nums">{b.studentCount ?? 0}{b.pendingCount ? <span className="ml-1 text-xs text-fg-subtle">· {b.pendingCount} reserved</span> : null}</span> },

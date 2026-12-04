@@ -1,7 +1,8 @@
 'use client';
 import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Columns3, X } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import { useState, useTransition, type ReactNode } from 'react';
 import { Button, IconButton } from './button';
+import { Updating } from './async';
 import { EmptyState } from './feedback';
 import { cx } from './format';
 import { Popover } from './overlay';
@@ -51,23 +52,33 @@ function ColumnChooser<T>({ columns, vis, set }: { columns: Column<T>[]; vis: Re
  * `onRowClick` makes rows clickable (keep a real link in the first cell for keyboard and screen-reader users).
  * The scroll wrapper is `relative` so visually hidden content (the caption) stays inside it and cannot widen the page.
  */
-export function DataTable<T>({ columns, rows, rowKey, empty, sort, onSort, rowClassName, columnsKey, toolbar, caption, onRowClick }: {
+export function DataTable<T>({ columns, rows, rowKey, empty, sort, onSort, rowClassName, columnsKey, toolbar, caption, onRowClick, updating = false }: {
   columns: Column<T>[]; rows: T[]; rowKey: (r: T) => string; empty?: ReactNode; sort?: { key: string; dir: 'asc' | 'desc' }; onSort?: (key: string) => void;
   rowClassName?: (r: T) => string | undefined; columnsKey?: string; toolbar?: ReactNode; caption?: string; onRowClick?: (r: T) => void;
+  /** New results for a filter, sort or page are loading: keep these rows visible and say "Updating…" in the toolbar. */
+  updating?: boolean;
 }) {
   const { visible, vis, set } = useColumnVisibility(columns, columnsKey);
+  // Row clicks usually navigate. Running them in a transition keeps the clicked row marked until the next page renders.
+  const [opening, startOpening] = useTransition();
+  const [openingKey, setOpeningKey] = useState<string | null>(null);
+  const clickRow = onRowClick && ((r: T) => { setOpeningKey(rowKey(r)); startOpening(() => onRowClick(r)); });
+  const rowOpening = (r: T) => opening && openingKey === rowKey(r);
+  const status = opening ? 'Opening…' : 'Updating…';
+  const busy = updating || opening;
   const cols = columns.filter(visible);
   const hasChooser = !!columnsKey && columns.some((c) => c.optional);
   return (
     <div>
-      {(toolbar || hasChooser) && (
+      {(toolbar || hasChooser) ? (
         <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-2.5">
           <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">{toolbar}</div>
+          <Updating active={busy} label={status} />
           {hasChooser && <ColumnChooser columns={columns} vis={vis} set={set} />}
         </div>
-      )}
-      {!rows.length ? (empty ?? <EmptyState title="Nothing here yet" compact />) : (
-        <div className="relative overflow-x-auto focus-visible:outline-2 focus-visible:-outline-offset-2" role="region" aria-label={caption ?? 'Table'} tabIndex={0}>
+      ) : busy ? <div className="relative h-0"><Updating active label={status} className="absolute right-3 top-1.5 z-10 rounded-md bg-surface/95 px-2 py-0.5 shadow-panel" /></div> : null}
+      {!rows.length ? <div aria-busy={updating || undefined} className={cx('transition-opacity', updating && 'opacity-60')}>{empty ?? <EmptyState title="Nothing here yet" compact />}</div> : (
+        <div aria-busy={updating || undefined} className={cx('relative overflow-x-auto transition-opacity focus-visible:outline-2 focus-visible:-outline-offset-2', updating && 'opacity-60')} role="region" aria-label={caption ?? 'Table'} tabIndex={0}>
           <table className="min-w-full text-sm">
             {caption && <caption className="sr-only">{caption}</caption>}
             <thead>
@@ -85,8 +96,8 @@ export function DataTable<T>({ columns, rows, rowKey, empty, sort, onSort, rowCl
             </thead>
             <tbody>
               {rows.map((r) => (
-                <tr key={rowKey(r)} onClick={onRowClick ? (e) => { if ((e.target as HTMLElement).closest('a,button,input,select,label,[role="menuitem"]')) return; onRowClick(r); } : undefined}
-                  className={cx('border-b border-line last:border-0 transition-colors hover:bg-hover/60', onRowClick && 'cursor-pointer', rowClassName?.(r))}>
+                <tr key={rowKey(r)} aria-busy={rowOpening(r) || undefined} onClick={clickRow ? (e) => { if ((e.target as HTMLElement).closest('a,button,input,select,label,[role="menuitem"]')) return; clickRow(r); } : undefined}
+                  className={cx('border-b border-line last:border-0 transition-colors hover:bg-hover/60', onRowClick && 'cursor-pointer', rowOpening(r) && 'bg-hover', rowClassName?.(r))}>
                   {cols.map((c) => <td key={c.key} className={cx('whitespace-nowrap px-4 py-3 text-fg', c.align === 'right' && 'text-right', c.className)}>{c.cell(r)}</td>)}
                 </tr>
               ))}

@@ -16,9 +16,9 @@ type SortKey = 'title' | 'first' | 'latest';
 export default function Page() {
   const { version } = useSync();
   const dash = useStudentDashboard();
-  const p = useApi<{ history: Hist[] }>(dash.selectedId ? `/student/progress${qs({ batchCourseId: dash.selectedId, view: 'history', v: version })}` : null);
+  const p = useApi<{ history: Hist[] }>(dash.selectedId ? `/student/progress${qs({ batchCourseId: dash.selectedId, view: 'history', v: version })}` : null, { keep: `history:${dash.selectedId}` });
   // Loaded only on this page, never on the dashboard path.
-  const a = useApi<StudentAnalytics>(dash.selectedId ? `/student/analytics${qs({ batchCourseId: dash.selectedId, v: version })}` : null);
+  const a = useApi<StudentAnalytics>(dash.selectedId ? `/student/analytics${qs({ batchCourseId: dash.selectedId, v: version })}` : null, { keep: `analytics:${dash.selectedId}` });
   const [sort, setSort] = useState<{ key: SortKey; dir: 'asc' | 'desc' }>({ key: 'first', dir: 'desc' });
   const [page, setPage] = useState(1);
   const history = p.data?.history;

@@ -1,21 +1,51 @@
 'use client';
 import { AlertCircle, AlertTriangle, CheckCircle2, Info, type LucideIcon } from 'lucide-react';
-import type { ReactNode } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 import { Button } from './button';
 import { cx } from './format';
+import { SlowHint } from './async';
 
-export const Skeleton = ({ className }: { className?: string }) => <div className={cx('animate-pulse rounded-md bg-subtle', className)} aria-hidden />;
-export const PageSkeleton = () => (
-  <div role="status" aria-label="Loading" className="space-y-6">
-    <div className="space-y-2"><Skeleton className="h-3 w-32" /><Skeleton className="h-7 w-64" /></div>
-    <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">{[0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-[84px]" />)}</div>
-    <Skeleton className="h-64" />
-  </div>
-);
+export const Skeleton = ({ className, style }: { className?: string; style?: CSSProperties }) => <div className={cx('animate-pulse rounded-md bg-subtle', className)} style={style} aria-hidden />;
+/**
+ * Page-shaped placeholders. The shell (navigation, header) stays visible around them, and each variant reserves roughly the
+ * space of the page it stands in for, so content does not jump when it arrives. After a noticeable wait they say so.
+ *   dashboard: title + metric tiles + panel (default)
+ *   list:      breadcrumb + title + progress + a card of rows (student course and chapter pages)
+ *   detail:    breadcrumb + title + tabs + panel (admin batch, course and student pages)
+ */
+export function PageSkeleton({ variant = 'dashboard', rows = 6, label = 'Loading' }: { variant?: 'dashboard' | 'list' | 'detail'; rows?: number; label?: string }) {
+  return (
+    <div role="status" aria-label={label} aria-busy className="space-y-6">
+      {variant === 'dashboard' ? (
+        <>
+          <div className="space-y-2"><Skeleton className="h-3 w-32" /><Skeleton className="h-7 w-64" /></div>
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">{[0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-[84px]" />)}</div>
+          <Skeleton className="h-64" />
+        </>
+      ) : (
+        <>
+          <div className="flex flex-wrap items-end justify-between gap-4">
+            <div className="space-y-2.5"><Skeleton className="h-3 w-40" /><Skeleton className="h-9 w-72 max-w-full" /><Skeleton className="h-4 w-48" /></div>
+            {variant === 'list' && <div className="w-56 space-y-1.5"><Skeleton className="ml-auto h-3 w-28" /><Skeleton className="h-2.5" /></div>}
+          </div>
+          {variant === 'detail' && <div className="flex gap-4 border-b border-line pb-2">{[64, 72, 68, 96, 72].map((w, i) => <Skeleton key={i} className="h-5" style={{ width: w }} />)}</div>}
+          <div className="rounded-xl border border-line bg-surface">
+            {variant === 'list' && <div className="border-b border-line px-4 py-2.5"><Skeleton className="h-9" /></div>}
+            <div className="divide-y divide-line">
+              {Array.from({ length: rows }, (_, i) => (
+                <div key={i} className="space-y-2 px-4 py-3.5"><div className="flex justify-between gap-4"><Skeleton className="h-4 w-1/3" /><Skeleton className="h-4 w-20" /></div>{variant === 'list' && <Skeleton className="h-2" />}</div>
+              ))}
+            </div>
+          </div>
+        </>
+      )}
+      <SlowHint active />
+    </div>
+  );
+}
 export const TableSkeleton = ({ rows = 5 }: { rows?: number }) => (
-  <div role="status" aria-label="Loading" className="space-y-2 p-1">{Array.from({ length: rows }, (_, i) => <Skeleton key={i} className="h-9" />)}</div>
+  <div role="status" aria-label="Loading" aria-busy className="space-y-2 p-1">{Array.from({ length: rows }, (_, i) => <Skeleton key={i} className="h-9" />)}<SlowHint active className="px-1" /></div>
 );
-
 export const EmptyState = ({ title, body, action, icon: Icon, compact }: { title: string; body?: ReactNode; action?: ReactNode; icon?: LucideIcon; compact?: boolean }) => (
   <div className={cx('flex flex-col items-center text-center', compact ? 'px-4 py-6' : 'px-6 py-12')}>
     {Icon && <span className="mb-3 grid h-10 w-10 place-items-center rounded-full bg-subtle text-fg-subtle"><Icon size={18} aria-hidden /></span>}

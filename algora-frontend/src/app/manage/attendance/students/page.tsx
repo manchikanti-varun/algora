@@ -15,7 +15,7 @@ export default function Page() {
   const [state, set] = useUrlState<State>({ studentId: '', batchId: '', from: '', to: '', threshold: '75' });
   const student = state.studentId;
   const [studentName, setStudentName] = useState<string | undefined>();
-  const low = useApi<{ items: LowAttendanceRow[]; total: number }>(`/attendance/analytics/low${qs({ batchId: state.batchId, from: state.from, to: state.to, threshold: state.threshold, pageSize: 100 })}`);
+  const low = useApi<{ items: LowAttendanceRow[]; total: number }>(`/attendance/analytics/low${qs({ batchId: state.batchId, from: state.from, to: state.to, threshold: state.threshold, pageSize: 100 })}`, { keep: true });
   const columns: Column<LowAttendanceRow>[] = [
     { key: 'name', header: 'Student', cell: (r) => <button type="button" className="font-medium text-fg hover:text-accent-fg hover:underline" onClick={() => { setStudentName(r.name); set({ studentId: r.studentId }); }}>{r.name}</button> },
     { key: 'roll', header: 'Roll number', cell: (r) => <span className="tabular-nums">{r.rollNumber}</span> },
@@ -48,7 +48,7 @@ export default function Page() {
             options={[{ value: '90', label: 'Below 90%' }, { value: '80', label: 'Below 80%' }, { value: '75', label: 'Below 75%' }, { value: '60', label: 'Below 60%' }, { value: '50', label: 'Below 50%' }]} />
         </div>}>
         {low.error ? <ErrorState message={low.error} retry={low.reload} /> : !low.data ? <PageSkeleton /> : (
-          <DataTable columns={columns} rows={low.data.items} rowKey={(r) => `${r.studentId}-${r.batchId}`} caption="Low attendance students"
+          <DataTable updating={low.updating} columns={columns} rows={low.data.items} rowKey={(r) => `${r.studentId}-${r.batchId}`} caption="Low attendance students"
             empty={<EmptyState compact title="Nobody is below the threshold" body="Students without recorded sessions are not flagged." />} />
         )}
       </Card>

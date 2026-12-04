@@ -2,7 +2,7 @@
 import Link from 'next/link';
 import { SlidersHorizontal } from 'lucide-react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { Badge, Button, Card, Combobox, DataTable, EmptyState, ErrorState, FilterChips, InlineSelect, PageHeader, Pagination, Popover, SearchInput, StatusBadge, TableSkeleton, timeAgo } from '@/components/ui';
+import { Badge, Button, Card, Combobox, DataTable, EmptyState, ErrorState, FilterChips, InlineSelect, PageHeader, Pagination, Popover, SearchInput, StatusBadge, TableSkeleton, timeAgo, LinkPending } from '@/components/ui';
 import { useDebouncedUrlText } from '@/components/manage/Filters';
 import type { Paged } from '@/components/manage/types';
 import { useApi } from '@/hooks/useApi';
@@ -34,7 +34,7 @@ export default function Page() {
   const [names, setNames] = useState<Record<string, string>>({});
   const [text, setText] = useDebouncedUrlText(f.q, (q) => set({ q, page: '' }));
   const page = Math.max(1, Number(f.page) || 1);
-  const list = useApi<Paged<Row>>(`/students${qs({ q: f.q, batchId: f.batchId, collegeId: f.collegeId, issue: f.issue, page })}`);
+  const list = useApi<Paged<Row>>(`/students${qs({ q: f.q, batchId: f.batchId, collegeId: f.collegeId, issue: f.issue, page })}`, { keep: true });
   const filtered = !!(f.q || f.batchId || f.collegeId || f.issue);
   const clear = () => set({ q: '', batchId: '', collegeId: '', issue: '', page: '' });
   const chips: { key: string; label: string; onRemove: () => void }[] = [];
@@ -59,7 +59,7 @@ export default function Page() {
         {list.error ? <div className="p-4"><ErrorState message={list.error} retry={list.reload} /></div> : (
           <>
             <DataTable
-              toolbar={toolbar} columnsKey="students" caption="Students" rows={list.data?.items ?? []} rowKey={(r) => r._id}
+              updating={list.updating} toolbar={toolbar} columnsKey="students" caption="Students" rows={list.data?.items ?? []} rowKey={(r) => r._id}
               onRowClick={(r) => router.push(withFrom(`/manage/students/${r._id}`, here))}
               empty={!list.data ? <TableSkeleton /> : (
                 <EmptyState title={filtered ? 'No students match these filters' : 'No students yet'}
@@ -67,7 +67,7 @@ export default function Page() {
                   action={filtered ? <Button variant="secondary" size="sm" onClick={clear}>Clear filters</Button> : undefined} />
               )}
               columns={[
-                { key: 'student', header: 'Student', cell: (r) => <div><Link className="font-medium text-accent-fg hover:underline" href={withFrom(`/manage/students/${r._id}`, here)}>{r.fullName}</Link><p className="text-xs text-fg-subtle">{r.rollNumber}</p></div> },
+                { key: 'student', header: 'Student', cell: (r) => <div><Link className="inline-flex items-center gap-1.5 font-medium text-accent-fg hover:underline" href={withFrom(`/manage/students/${r._id}`, here)}>{r.fullName}<LinkPending className="!size-3" /></Link><p className="text-xs text-fg-subtle">{r.rollNumber}</p></div> },
                 { key: 'college', header: 'College', optional: true, cell: (r) => r.college ?? '—' },
                 { key: 'batches', header: 'Batches', optional: true, align: 'right', cell: (r) => <span className="tabular-nums">{r.batches}</span> },
                 { key: 'leetcode', header: 'LeetCode', cell: (r) => r.link ? <span className="inline-flex items-center gap-2">{r.link.username}<StatusBadge status={r.link.status} /></span> : <StatusBadge status="UNLINKED" /> },

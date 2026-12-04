@@ -1,15 +1,11 @@
 'use client';
 import Link from 'next/link';
-import { ArrowLeft, Ban, CheckCircle2, Download, FileUp, PencilLine, ScanLine } from 'lucide-react';
+import { ArrowLeft, Ban, CheckCircle2, FileUp, PencilLine, ScanLine } from 'lucide-react';
 import { useParams } from 'next/navigation';
 import { useState } from 'react';
-import {
-  Badge, Button, Card, DataTable, DescriptionList, EmptyState, ErrorState, Field, fmtDateTime, Grid, InlineSelect,
-  Modal, Notice, PageHeader, Pagination, PageSkeleton, SearchInput, StatCard, StatusBadge, Tabs, Textarea, useConfirm, useToast,
-  type Column,
-} from '@/components/ui';
+import { Badge, Button, Card, DataTable, DescriptionList, DownloadButton, EmptyState, ErrorState, Field, fmtDateTime, Grid, InlineSelect, Modal, Notice, PageHeader, PageSkeleton, Pagination, SearchInput, StatCard, StatusBadge, Tabs, Textarea, type Column, useConfirm, useToast } from '@/components/ui';
 import { useApi } from '@/hooks/useApi';
-import { download, errorMessage, api } from '@/lib/api';
+import { errorMessage, api } from '@/lib/api';
 import {
   attendancePct, attendanceStatusLabel, fmtAttendanceDate, sessionLabel, type AttendanceStatus, type SessionDetail, type SessionRecord,
 } from '@/lib/attendance';
@@ -41,7 +37,7 @@ export default function Page() {
   const [editNotes, setEditNotes] = useState('');
 
   if (d.error) return <div className="space-y-6"><PageHeader title="Attendance session" breadcrumbs={[{ label: 'Attendance', href: '/manage/attendance' }, { label: 'Session' }]} /><ErrorState message={d.error} retry={d.reload} /></div>;
-  if (!d.data) return <PageSkeleton />;
+  if (!d.data) return <PageSkeleton variant="detail" label="Loading session" />;
   const { session, records } = d.data;
   const back = `/manage/batches/${session.batchId}/attendance`;
   const openCorrection = (r: SessionRecord) => {
@@ -73,8 +69,8 @@ export default function Page() {
         subtitle={`${session.batchName ?? 'Batch'} · ${fmtAttendanceDate(session.attendanceDate)} · ${session.attendanceTime} (${session.timezone})`}
         breadcrumbs={[{ label: 'Attendance', href: '/manage/attendance' }, { label: 'Sessions', href: '/manage/attendance/sessions' }, { label: fmtAttendanceDate(session.attendanceDate) }]}
         actions={<>
-          <Button variant="secondary" size="sm" icon={<Download size={15} aria-hidden />} onClick={() => { void download(`/attendance/export?type=session&sessionId=${session._id}&format=csv`); }}>CSV</Button>
-          <Button variant="secondary" size="sm" icon={<Download size={15} aria-hidden />} onClick={() => { void download(`/attendance/export?type=session&sessionId=${session._id}&format=xlsx`); }}>XLSX</Button>
+          <DownloadButton path={`/attendance/export?type=session&sessionId=${session._id}&format=csv`}>CSV</DownloadButton>
+          <DownloadButton path={`/attendance/export?type=session&sessionId=${session._id}&format=xlsx`}>XLSX</DownloadButton>
           {session.status !== 'CANCELLED' && <Button variant="secondary" size="sm" icon={<ScanLine size={15} aria-hidden />} onClick={() => { setImportCsv(''); setImportName(''); setImportReason(''); setImportOpen('ADD'); }}>Add scans</Button>}
           {session.status === 'DRAFT' && <Button size="sm" icon={<CheckCircle2 size={15} aria-hidden />} loading={busy === 'Attendance finalized'} onClick={async () => {
             if (!(await confirm({ title: 'Finalize this attendance?', body: 'The eligible roster is saved with the session. Later enrollment changes will not alter it.', confirmLabel: 'Finalize' }))) return;

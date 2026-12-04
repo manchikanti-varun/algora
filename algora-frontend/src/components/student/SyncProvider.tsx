@@ -2,8 +2,8 @@
 import Link from 'next/link';
 import { Clock, Info, Link2, RefreshCw } from 'lucide-react';
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
-import { api, ApiError } from '@/lib/api';
-import { Button, ButtonLink, fmtTime, Notice, Popover, Spinner, timeAgo, useToast } from '@/components/ui';
+import { api, ApiError, errorMessage, isUnconfirmed } from '@/lib/api';
+import { Button, ButtonLink, fmtTime, Notice, Popover, SLOW_TEXT, Spinner, timeAgo, useSlow, useToast } from '@/components/ui';
 
 /*
  * Student progress updates. The backend owns every rule (30-minute automatic updates, 10-minute manual cooldown, queue,
@@ -180,6 +180,9 @@ export function SyncProvider({ children }: { children: ReactNode }) {
     submitInFlight.current = true;
     revision.current++;
     setRequesting(true);
+    // Set when the outcome needs a status read. The read runs after submitInFlight clears; reads requested while a submit is
+    // in flight are deferred, and that deferral could otherwise wait for the idle poll (about two minutes).
+    let check = false;
     try {
       const r = await api<{ accepted: boolean; created?: boolean; sync: SyncView; outcome?: { message?: string } }>('/leetcode/request-sync', { method: 'POST', body: {} });
       if (!mounted.current) return;
@@ -194,11 +197,17 @@ export function SyncProvider({ children }: { children: ReactNode }) {
         const d = e.details as { sync?: SyncView; retryAfterSec?: number } | undefined;
         if (d?.sync) { apply(d.sync); rescheduleStatus.current(d.sync); }
         toast.info(`Next update available in ${mmss(d?.retryAfterSec ?? 60)}.`);
-      } else { toast.error('Unable to update progress. Please try again later.'); void refresh(); }
+      } else if (isUnconfirmed(e)) {
+        // The request may have been queued. Read the status (one call, failure path only) before offering another request.
+        requestedByMe.current = true;
+        toast.info('Couldn’t confirm the update. Checking its status…');
+        check = true;
+      } else { toast.error(`Unable to update progress. ${errorMessage(e)}`); check = true; }
     } finally {
       // The accepted response already carries the new status ("Update queued"), so no second read is needed.
       submitInFlight.current = false;
       if (mounted.current) setRequesting(false);
+      if (check && mounted.current) void refresh();
     }
   }, [apply, refresh, toast]);
 
@@ -207,7 +216,7 @@ export function SyncProvider({ children }: { children: ReactNode }) {
 
 /** What the single Update progress control shows. */
 function controlState(view: SyncView, cooldown: number, requesting: boolean) {
-  if (requesting) return { label: 'Requesting…', short: 'Requesting…', disabled: true, spin: true };
+  if (requesting) return { label: 'Queueing update…', short: 'Queueing…', disabled: true, spin: true };
   if (view.job?.status === 'RUNNING') return { label: 'Updating progress…', short: 'Updating…', disabled: true, spin: true };
   if (view.job) return { label: view.job.delayed ? 'Update delayed' : 'Update queued', short: view.job.delayed ? 'Delayed' : 'Queued', disabled: true, spin: false };
   if (cooldown > 0) return { label: `Next update in ${mmss(cooldown)}`, short: mmss(cooldown), disabled: true, spin: false, clock: true };
@@ -220,6 +229,7 @@ function controlState(view: SyncView, cooldown: number, requesting: boolean) {
  */
 export function UpdateProgress() {
   const { view, cooldown, requesting, request } = useSync();
+  const slow = useSlow(requesting);
   if (!view) return null;
   if (!view.syncEnabled) return <span className="hidden text-xs text-fg-subtle sm:inline">Progress updates unavailable</span>;
   if (view.link.state === 'CONSENT_WITHDRAWN') return <ButtonLink href="/student/profile#connected-accounts" variant="secondary" size="sm" icon={<Link2 size={14} aria-hidden />}>Review account</ButtonLink>;
@@ -228,6 +238,7 @@ export function UpdateProgress() {
   const s = controlState(view, cooldown, requesting);
   return (
     <div className="flex items-center">
+      {slow && <span role="status" className="mr-2 hidden text-xs text-fg-muted md:inline">{SLOW_TEXT}</span>}
       <Button variant="secondary" size="sm" disabled={s.disabled} onClick={() => void request()}
         icon={s.spin ? <Spinner /> : s.clock ? <Clock size={14} aria-hidden /> : <RefreshCw size={14} aria-hidden />}
         className="rounded-r-none" title={s.label}>

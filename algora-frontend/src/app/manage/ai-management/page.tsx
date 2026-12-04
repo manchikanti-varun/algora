@@ -1,9 +1,9 @@
 'use client';
 import { useState, type FormEvent } from 'react';
-import { Badge, Button, Card, Checkbox, DataTable, DescriptionList, ErrorState, Grid, InlineSelect, Input, Menu, Notice, PageHeader, SearchInput, Select, StatCard, StatusBadge, Tabs, useConfirm, useToast } from '@/components/ui';
+import { Badge, Button, Card, Checkbox, DataTable, DescriptionList, DownloadButton, ErrorState, Grid, InlineSelect, Input, Menu, Notice, PageHeader, SearchInput, Select, StatCard, StatusBadge, Tabs, useConfirm, useToast } from '@/components/ui';
 import { ProviderConfigForm, type ProviderConfig as Config } from '@/components/ai/ProviderConfigForm';
 import { useApi } from '@/hooks/useApi';
-import { api, download, errorMessage, qs } from '@/lib/api';
+import { api, errorMessage, qs } from '@/lib/api';
 import { BrainCircuit, GraduationCap, Settings2 } from 'lucide-react';
 
 const base = '/ai/management';
@@ -48,7 +48,6 @@ export default function Page() {
   const settings = useApi<{ encryptionReady: boolean; workloads: Settings[]; providers: string[]; customEndpoints: string[] }>(`${base}/settings`);
   const providers = useApi<{ items: Config[] }>(`${base}/providers`);
   const usage = useApi<Usage>(['overview', 'student', 'staff', 'usage'].includes(tab) ? `${base}/usage${qs(tab === 'usage' ? query : {})}` : null);
-  const toast = useToast();
   async function refresh() { await Promise.all([settings.reload(), providers.reload(), usage.reload()]); }
   return <div className="space-y-5">
     <PageHeader title="AI Management" subtitle="Configure AI providers, workload budgets and practice access." />
@@ -89,8 +88,7 @@ export default function Page() {
             value={draft[key] ?? ''} onChange={(e) => setDraft({ ...draft, [key]: e.target.value })} />)}</div>
           <div className="flex flex-wrap gap-2 px-4 py-3">
             <Button type="submit">Apply filters</Button>
-            {['csv', 'xlsx'].map((format) => <Button key={format} variant="secondary"
-              onClick={() => void download(`${base}/usage/export${qs({ ...query, format })}`).catch((e) => toast.error(errorMessage(e)))}>Export {format.toUpperCase()}</Button>)}
+            {['csv', 'xlsx'].map((format) => <DownloadButton key={format} size="md" icon={null} path={`${base}/usage/export${qs({ ...query, format })}`}>Export {format.toUpperCase()}</DownloadButton>)}
           </div>
         </form>
       </Card>

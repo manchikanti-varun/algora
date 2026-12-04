@@ -1,12 +1,11 @@
 'use client';
-import { Download } from 'lucide-react';
-import { Badge, Button, Card, Combobox, DataTable, EmptyState, ErrorState, InlineSelect, Notice, PageHeader, Pagination, PageSkeleton, SearchInput, type Column } from '@/components/ui';
+import { Badge, Card, Combobox, DataTable, DownloadButton, EmptyState, ErrorState, InlineSelect, Notice, PageHeader, PageSkeleton, Pagination, SearchInput, type Column } from '@/components/ui';
 import { AttendanceTabs } from '@/components/attendance/AttendanceTabs';
 import { useDebouncedUrlText } from '@/components/manage/Filters';
 import { useApi } from '@/hooks/useApi';
 import { useUrlState } from '@/hooks/useUrlState';
 import { attendancePct, fmtAttendanceDateShort, localToday, sessionShort } from '@/lib/attendance';
-import { download, qs } from '@/lib/api';
+import { qs } from '@/lib/api';
 import { loadBatches } from '@/lib/options';
 
 interface RegisterRow { studentId: string; rollNumber: string; name: string; college: string | null; present: number; absent: number; percentage: number | null; cells: (string | null)[] }
@@ -19,7 +18,7 @@ type State = { batchId: string; from: string; to: string; q: string; status: str
 
 export default function Page() {
   const [state, set] = useUrlState<State>({ batchId: '', from: `${localToday().slice(0, 7)}-01`, to: localToday(), q: '', status: '', page: '' });
-  const data = useApi<Register>(state.batchId ? `/attendance/register${qs({ ...state, pageSize: 25, page: state.page || 1 })}` : null);
+  const data = useApi<Register>(state.batchId ? `/attendance/register${qs({ ...state, pageSize: 25, page: state.page || 1 })}` : null, { keep: true });
   const [text, setText] = useDebouncedUrlText(state.q, (q) => set({ q, page: '' }));
   const columns: Column<RegisterRow>[] = [
     { key: 'roll', header: 'Roll number', cell: (r) => <span className="font-medium tabular-nums">{r.rollNumber}</span> },
@@ -44,8 +43,8 @@ export default function Page() {
     <div className="space-y-6">
       <PageHeader title="Attendance register" subtitle="One row per student, one column per recorded session."
         actions={data.data && <>
-          <Button variant="secondary" size="sm" icon={<Download size={15} aria-hidden />} onClick={() => { void download(`/attendance/export${qs({ type: 'register', batchId: state.batchId, from: state.from, to: state.to, format: 'csv' })}`); }}>CSV</Button>
-          <Button variant="secondary" size="sm" icon={<Download size={15} aria-hidden />} onClick={() => { void download(`/attendance/export${qs({ type: 'register', batchId: state.batchId, from: state.from, to: state.to, format: 'xlsx' })}`); }}>XLSX</Button>
+          <DownloadButton path={`/attendance/export${qs({ type: 'register', batchId: state.batchId, from: state.from, to: state.to, format: 'csv' })}`}>CSV</DownloadButton>
+          <DownloadButton path={`/attendance/export${qs({ type: 'register', batchId: state.batchId, from: state.from, to: state.to, format: 'xlsx' })}`}>XLSX</DownloadButton>
         </>} />
       <AttendanceTabs />
       <div className="flex flex-wrap items-center gap-2" role="search" aria-label="Register filters">
@@ -71,7 +70,7 @@ export default function Page() {
                   <span className="flex items-center gap-1"><span className="text-fg-subtle">—</span> Not recorded or not eligible</span>
                   <span className="ml-auto">{data.data.columns.length} session{data.data.columns.length === 1 ? '' : 's'} · {data.data.batch.name}</span>
                 </div>
-                <DataTable columns={columns} rows={data.data.items} rowKey={(r) => r.studentId} caption="Attendance register"
+                <DataTable updating={data.updating} columns={columns} rows={data.data.items} rowKey={(r) => r.studentId} caption="Attendance register"
                   empty={<EmptyState title="No attendance in this period" body="Change the dates or record attendance for this batch." compact />} />
                 <Pagination page={data.data.page} pageSize={data.data.pageSize} total={data.data.total} onPage={(page) => set({ page: String(page) })} />
               </Card>

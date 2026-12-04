@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { Button, Card, Combobox, EmptyState, useConfirm, usePageTitle, useToast } from '@/components/ui';
 import { BatchForm } from '@/components/manage/BatchForm';
 import { useBatch } from '@/components/manage/BatchContext';
+import { useAction } from '@/hooks/useAction';
 import { useApi } from '@/hooks/useApi';
 import { api, errorMessage } from '@/lib/api';
 import { isAdmin, useAuth } from '@/lib/auth';
@@ -13,6 +14,7 @@ export default function Page() {
   usePageTitle(`Settings · ${batch.name}`);
   const { user } = useAuth();
   const toast = useToast(); const confirm = useConfirm();
+  const act = useAction({ onError: (_key, message) => toast.error(message) });
   const admin = isAdmin(user);
   const trainers = useApi<Paged<{ _id: string; fullName: string; trainerId: string; status: string }>>(admin ? '/trainers?pageSize=100' : null);
   const [pick, setPick] = useState('');
@@ -31,9 +33,9 @@ export default function Page() {
           <ul className="mb-4 divide-y divide-line text-sm">{batch.trainers!.map((t) => (
             <li key={t._id} className="flex items-center justify-between gap-2 py-2">
               <span className="min-w-0 truncate text-fg">{t.fullName} <span className="ml-1 text-xs text-fg-subtle">{t.trainerId}</span></span>
-              {admin && <Button size="sm" variant="ghost" onClick={async () => {
+              {admin && <Button size="sm" variant="ghost" loading={act.isPending(`remove:${t._id}`)} onClick={async () => {
                 if (await confirm({ title: `Remove ${t.fullName} from this batch?`, confirmLabel: 'Remove', danger: true })) {
-                  try { await api(`/batches/${batch._id}/trainers/${t._id}`, { method: 'DELETE' }); toast.success('Trainer removed'); reload(); } catch (e) { toast.error(errorMessage(e)); }
+                  void act.run(`remove:${t._id}`, async () => { await api(`/batches/${batch._id}/trainers/${t._id}`, { method: 'DELETE' }); await reload(); }, () => toast.success('Trainer removed'));
                 }
               }}>Remove</Button>}
             </li>))}</ul>
@@ -41,7 +43,7 @@ export default function Page() {
         {admin && (
           <div className="flex flex-wrap items-start gap-2">
             <div className="w-full sm:w-64"><Combobox label="Trainer to assign" value={pick} onChange={setPick} options={options} placeholder="Select a trainer…" /></div>
-            <Button disabled={!pick} onClick={async () => { try { await api(`/batches/${batch._id}/trainers`, { method: 'POST', body: { trainerId: pick } }); toast.success('Trainer assigned'); setPick(''); reload(); } catch (e) { toast.error(errorMessage(e)); } }}>Assign</Button>
+            <Button disabled={!pick} loading={act.isPending('assign')} onClick={() => void act.run('assign', async () => { await api(`/batches/${batch._id}/trainers`, { method: 'POST', body: { trainerId: pick } }); await reload(); }, () => { toast.success('Trainer assigned'); setPick(''); })}>Assign</Button>
           </div>
         )}
       </Card>

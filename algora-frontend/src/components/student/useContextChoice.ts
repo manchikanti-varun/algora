@@ -18,9 +18,10 @@ export function useContextChoice() {
 export function useStudentDashboard() {
   const [choice, choose] = useContextChoice();
   const { version } = useSync();
-  const first = useApi<Dashboard>(`/student/dashboard${qs({ batchCourseId: choice ?? undefined, v: version })}`);
+  // When a progress update finishes (version changes) the current view stays on screen while it refreshes.
+  const first = useApi<Dashboard>(`/student/dashboard${qs({ batchCourseId: choice ?? undefined, v: version })}`, { keep: `dashboard:${choice ?? ''}` });
   const retry = !!choice && first.error === 'Context not found';
-  const fallback = useApi<Dashboard>(retry ? `/student/dashboard${qs({ v: version })}` : null);
+  const fallback = useApi<Dashboard>(retry ? `/student/dashboard${qs({ v: version })}` : null, { keep: 'dashboard:default' });
   const src = retry ? fallback : first;
   const reload = () => { void (retry ? fallback : first).reload(); };
   return { data: src.data, error: src.error, loading: src.loading, reload, selectedId: src.data?.selected?.batchCourseId, choose };

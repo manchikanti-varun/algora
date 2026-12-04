@@ -45,7 +45,7 @@ export function RequestList({ management = false, version = 0 }: { management?: 
   const [status, setStatus] = useState<Status | ''>(management ? 'PENDING' : '');
   const [busy, setBusy] = useState<string | null>(null);
   const endpoint = management ? '/student-requests' : '/student/requests';
-  const list = useApi<Paged<ChangeRequest>>(`${endpoint}${qs({ page, status, v: version })}`);
+  const list = useApi<Paged<ChangeRequest>>(`${endpoint}${qs({ page, status, v: version })}`, { keep: true });
   const confirm = useConfirm();
   const toast = useToast();
 
@@ -80,7 +80,7 @@ export function RequestList({ management = false, version = 0 }: { management?: 
         </select>
       </div>}
       {list.error ? <ErrorState message={list.error} retry={list.reload} /> : !list.data ? <TableSkeleton /> : <>
-        <DataTable rows={list.data.items} rowKey={(item) => item._id} caption={management ? 'Student requests' : 'My requests'}
+        <DataTable updating={list.updating} rows={list.data.items} rowKey={(item) => item._id} caption={management ? 'Student requests' : 'My requests'}
           empty={<EmptyState compact icon={Inbox} title={management ? 'No requests match this status' : 'No requests yet'} />}
           columns={[
             { key: 'kind', header: 'Request', cell: (item) => <><div className="font-medium">{item.kind === 'PROFILE' ? 'Personal information' : 'LeetCode account'}</div><div className="text-xs text-fg-muted">{fmtDate(item.createdAt)}</div></> },

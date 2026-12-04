@@ -1,7 +1,7 @@
 'use client';
 import Link from 'next/link';
 import { ArrowRight, BookOpen, CircleCheck, ExternalLink, GraduationCap, Target, Trophy, Zap } from 'lucide-react';
-import { Badge, ButtonLink, Card, Popover, DifficultyBadge, EmptyState, ErrorState, Grid, PageHeader, PageSkeleton, ProgressBar, StatCard } from '@/components/ui';
+import { Badge, ButtonLink, Card, Popover, DifficultyBadge, EmptyState, ErrorState, Grid, PageHeader, PageSkeleton, ProgressBar, StatCard, LinkIcon } from '@/components/ui';
 import { ContextPicker } from '@/components/student/ContextPicker';
 import { ProgressNotices, ProgressStatusLine } from '@/components/student/SyncProvider';
 import { useStudentDashboard } from '@/components/student/useContextChoice';
@@ -78,7 +78,7 @@ export default function Page() {
                   <li key={c.chapterId}>
                     <Link href={`/student/chapters/${c.chapterId}?batchCourseId=${bc}`} prefetch={false} className="grid items-center gap-3 px-5 py-3 transition-colors hover:bg-hover sm:grid-cols-[minmax(0,1fr)_minmax(120px,0.6fr)_auto]">
                       <div className="flex min-w-0 items-center gap-3 text-sm">
-                        <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-subtle text-accent-fg"><BookOpen size={16} aria-hidden /></span>
+                        <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-subtle text-accent-fg"><LinkIcon><BookOpen size={16} aria-hidden /></LinkIcon></span>
                         <span className="min-w-0"><span className="block break-words font-medium text-fg">{c.title}</span>
                           <span className="tabular-nums text-xs text-fg-muted">{c.solved} / {c.total} verified</span></span>
                       </div>

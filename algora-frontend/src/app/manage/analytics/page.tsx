@@ -2,16 +2,16 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Download } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { createContext, useContext, useMemo, useState, type ReactNode } from 'react';
 import {
   BarList, Button, Card, Combobox, DataTable, DescriptionList, DifficultyBadge, EmptyState, ErrorState, Grid, InlineSelect,
-  Menu, PageHeader, Pagination, ProgressBar, StatCard, StatusBadge, TableSkeleton, Tabs, timeAgo, useToast,
+  Menu, PageHeader, Pagination, ProgressBar, StatCard, StatusBadge, TableSkeleton, Tabs, timeAgo, Updating, useDownload,
   type Column, type Option,
 } from '@/components/ui';
 import type { CourseDetail, Overview, Paged, PerfRow } from '@/components/manage/types';
 import { useApi } from '@/hooks/useApi';
 import { useUrlState } from '@/hooks/useUrlState';
-import { download, errorMessage, qs } from '@/lib/api';
+import { qs } from '@/lib/api';
 import { attendancePct, localToday, type BatchAttendanceRow, type DailyRow, type LowAttendanceRow } from '@/lib/attendance';
 import { loadBatches, loadColleges, loadCourses, loadStudents } from '@/lib/options';
 
@@ -79,17 +79,14 @@ export default function Page() {
     difficulty: '', q: '', from: monthStart(), to: localToday(), page: '1',
   });
   const tab: Tab = isTab(f.tab) ? f.tab : 'overview';
-  const toast = useToast();
-  const [busy, setBusy] = useState<string | null>(null);
+  const dl = useDownload();
+  const busy = dl.pending ? 'pending' : null;
   const [page, setPage] = useState(1);
 
   const scope = { batchId: f.batchId, courseId: f.courseId, collegeId: f.collegeId, chapterId: f.chapterId, difficulty: f.difficulty, q: f.q };
   const attendanceScope = { batchId: f.batchId, collegeId: f.collegeId, from: f.from, to: f.to };
 
-  const exp = async (key: string, path: string) => {
-    setBusy(key);
-    try { await download(path); } catch (e) { toast.error(errorMessage(e)); } finally { setBusy(null); }
-  };
+  const exp = (key: string, path: string) => dl.start(key, path);
   const report = (type: string, format: 'csv' | 'xlsx', extra: Record<string, string | undefined> = {}) =>
     `/reports/export${qs({ ...scope, type, format, ...extra })}`;
   const attendanceExport = (type: string, format: 'csv' | 'xlsx') =>
@@ -102,6 +99,7 @@ export default function Page() {
   const pickCourse = (courseId: string) => { setPage(1); set({ courseId, chapterId: '', slug: '' }); };
 
   return (
+    <ExportStatus.Provider value={dl.status}>
     <div className="space-y-6">
       <PageHeader title="Analytics & Reports" subtitle="Inspect performance for the batches you can access, then export exactly what you are looking at."
         actions={<Button variant="secondary" size="sm" onClick={clear}>Clear filters</Button>} />
@@ -116,17 +114,18 @@ export default function Page() {
       {tab === 'colleges' && <CollegesView f={f} set={set} scope={scope} exp={exp} report={report} busy={busy} pickCollege={pickCollege} pickBatch={pickBatch} pickCourse={pickCourse} page={page} setPage={setPage} />}
       {tab === 'attendance' && <AttendanceView f={f} set={set} attendanceScope={attendanceScope} attendanceExport={attendanceExport} busy={busy} exp={exp} report={report} />}
     </div>
+    </ExportStatus.Provider>
   );
 }
 
 // ---------------------------------------------------------------------------------------------------------------- overview
 function OverviewView({ f, set, scope, exp, report, busy }: ViewProps) {
-  const o = useApi<Overview>(`/analytics/overview${qs(scope)}`);
-  const att = useApi<AttendanceOverview>(`/attendance/analytics/batches${qs({ batchId: f.batchId, collegeId: f.collegeId })}`);
+  const o = useApi<Overview>(`/analytics/overview${qs(scope)}`, { keep: true });
+  const att = useApi<AttendanceOverview>(`/attendance/analytics/batches${qs({ batchId: f.batchId, collegeId: f.collegeId })}`, { keep: true });
   const t = o.data?.totals;
   return (
     <>
-      <FilterBar>
+      <FilterBar updating={o.updating || att.updating}>
         <Combobox label="Batch" value={f.batchId} onChange={(v) => set({ batchId: v })} load={loadBatches} emptyLabel="All batches" />
         <Combobox label="College" value={f.collegeId} onChange={(v) => set({ collegeId: v })} load={loadColleges} emptyLabel="All colleges" />
         <Combobox label="Course" value={f.courseId} onChange={(v) => set({ courseId: v })} load={loadCourses} emptyLabel="All courses" />
@@ -170,7 +169,7 @@ function OverviewView({ f, set, scope, exp, report, busy }: ViewProps) {
             </div>
           </Card>
           <Card title="Students who may need support" description="Low verified completion after a successful update, or no connected account" flush>
-            <DataTable rows={o.data.needsSupport.slice(0, 10)} rowKey={(r) => `${r.studentId}-${r.batchCourseId}`} caption="Students needing support"
+            <DataTable updating={o.updating} rows={o.data.needsSupport.slice(0, 10)} rowKey={(r) => `${r.studentId}-${r.batchCourseId}`} caption="Students needing support"
               empty={<EmptyState compact title="Nobody flagged" body="No students currently match these criteria." />}
               columns={[
                 { key: 'name', header: 'Student', cell: (r) => <Link className="font-medium text-accent-fg hover:underline" href={`/manage/students/${r.studentId}`}>{r.name}</Link> },
@@ -190,8 +189,8 @@ function OverviewView({ f, set, scope, exp, report, busy }: ViewProps) {
 // ---------------------------------------------------------------------------------------------------------------- students
 function StudentsView({ f, set, scope, exp, report, busy, page, setPage }: ViewProps) {
   const selected = f.studentId;
-  const d = useApi<StudentDetail>(selected ? `/analytics/students/${selected}${qs({ batchId: f.batchId, courseId: f.courseId })}` : null);
-  const all = useApi<Paged<PerfRow>>(!selected ? `/analytics/students${qs({ ...scope, page, sort: 'points', dir: 'desc' })}` : null);
+  const d = useApi<StudentDetail>(selected ? `/analytics/students/${selected}${qs({ batchId: f.batchId, courseId: f.courseId })}` : null, { keep: true });
+  const all = useApi<Paged<PerfRow>>(!selected ? `/analytics/students${qs({ ...scope, page, sort: 'points', dir: 'desc' })}` : null, { keep: true });
   const [label, setLabel] = useState('');
   const detail = d.data;
   const rows = detail?.contexts ?? [];
@@ -199,7 +198,7 @@ function StudentsView({ f, set, scope, exp, report, busy, page, setPage }: ViewP
   const solved = rows.reduce((a, r) => a + r.solved, 0);
   return (
     <>
-      <FilterBar>
+      <FilterBar updating={d.updating || all.updating}>
         <Combobox label="Student" value={selected} selectedLabel={label} load={loadStudents} placeholder="Search name or roll number" onChange={(id, o) => { setLabel(o?.label ?? ''); setPage(1); set({ studentId: id }); }} emptyLabel="Choose a student" />
         <Combobox label="College" value={f.collegeId} onChange={(v) => set({ collegeId: v })} load={loadColleges} emptyLabel="All colleges" />
         <Combobox label="Batch" value={f.batchId} onChange={(v) => { setPage(1); set({ batchId: v, courseId: '' }); }} load={loadBatches} emptyLabel="All batches" />
@@ -216,7 +215,7 @@ function StudentsView({ f, set, scope, exp, report, busy, page, setPage }: ViewP
         <Card title="All students" description="Filtered student and course rows. Select a student above for individual analysis." flush>
           {all.error ? <div className="p-4"><ErrorState message={all.error} retry={all.reload} /></div> : !all.data ? <TableSkeleton rows={8} /> : (
             <>
-              <DataTable rows={all.data.items} rowKey={(r) => `${r.studentId}-${r.batchCourseId}`} caption="All students"
+              <DataTable updating={all.updating} rows={all.data.items} rowKey={(r) => `${r.studentId}-${r.batchCourseId}`} caption="All students"
                 onRowClick={(r) => { setPage(1); set({ studentId: r.studentId }); }}
                 empty={<EmptyState title="No students match these filters" />}
                 columns={[
@@ -258,7 +257,7 @@ function StudentsView({ f, set, scope, exp, report, busy, page, setPage }: ViewP
             <StatCard label="Chapters tracked" value={detail.chapters.length} hint="Visible chapters in these contexts" />
           </Grid>
           <Card title="Learning contexts" description="Metrics are never merged across unrelated batch-course contexts" flush>
-            <DataTable rows={rows} rowKey={(r) => r.batchCourseId} caption="Student contexts"
+            <DataTable updating={d.updating} rows={rows} rowKey={(r) => r.batchCourseId} caption="Student contexts"
               empty={<EmptyState title="No learning contexts" body="This student is not enrolled in an active batch-course." />}
               columns={[
                 { key: 'batch', header: 'Batch', cell: (r) => r.batch },
@@ -274,7 +273,7 @@ function StudentsView({ f, set, scope, exp, report, busy, page, setPage }: ViewP
           </Card>
           <div className="grid gap-6 lg:grid-cols-2">
             <Card title="Chapter-wise performance" flush>
-              <DataTable rows={detail.chapters} rowKey={(r) => `${r.batch}-${r.course}-${r.chapter}`} caption="Chapter performance"
+              <DataTable updating={d.updating} rows={detail.chapters} rowKey={(r) => `${r.batch}-${r.course}-${r.chapter}`} caption="Chapter performance"
                 empty={<EmptyState compact title="No chapter data" />}
                 columns={[
                   { key: 'chapter', header: 'Chapter', cell: (r) => <span><span className="font-medium">{r.chapter}</span><p className="text-xs text-fg-subtle">{r.batch} · {r.course}</p></span> },
@@ -300,7 +299,7 @@ function StudentsView({ f, set, scope, exp, report, busy, page, setPage }: ViewP
             </Card>
           </div>
           <Card title="Recent verification activity" flush>
-            <DataTable rows={detail.history.slice(0, 15)} rowKey={(r) => r.slug} caption="Recent verification activity"
+            <DataTable updating={d.updating} rows={detail.history.slice(0, 15)} rowKey={(r) => r.slug} caption="Recent verification activity"
               empty={<EmptyState compact title="No verified evidence yet" body="A missing record means Algora has not observed accepted-submission evidence, not that the student never solved it." />}
               columns={[
                 { key: 'title', header: 'Problem', cell: (r) => <a className="text-accent-fg hover:underline" href={`https://leetcode.com/problems/${r.slug}/`} target="_blank" rel="noopener noreferrer">{r.title}</a> },
@@ -317,7 +316,7 @@ function StudentsView({ f, set, scope, exp, report, busy, page, setPage }: ViewP
 // ---------------------------------------------------------------------------------------------------------------- batches
 function BatchesView({ f, set, exp, report, busy, pickBatch, page, setPage }: ViewProps) {
   const router = useRouter();
-  const d = useApi<BatchDetail>(f.batchId ? `/analytics/batches/${f.batchId}${qs({ courseId: f.courseId, difficulty: f.difficulty, q: f.q })}` : null);
+  const d = useApi<BatchDetail>(f.batchId ? `/analytics/batches/${f.batchId}${qs({ courseId: f.courseId, difficulty: f.difficulty, q: f.q })}` : null, { keep: true });
   const bcs = useApi<{ items: { status: string; courseId: { _id: string; title: string } }[] }>(f.batchId ? `/batches/${f.batchId}/courses` : null);
   const courses = (bcs.data?.items ?? []).filter((b) => b.status === 'ACTIVE');
   const detail = d.data;
@@ -325,7 +324,7 @@ function BatchesView({ f, set, exp, report, busy, pickBatch, page, setPage }: Vi
   const paged = rows.slice((page - 1) * 25, page * 25);
   return (
     <>
-      <FilterBar>
+      <FilterBar updating={d.updating}>
         <Combobox label="Batch" value={f.batchId} selectedLabel={detail?.batch.name} load={loadBatches} placeholder="Search batches" onChange={pickBatch} emptyLabel="Choose a batch" />
         {f.batchId && <InlineSelect label="Course" value={f.courseId} onChange={(courseId) => { setPage(1); set({ courseId }); }} options={[{ value: '', label: 'All assigned courses' }, ...courses.map((c) => ({ value: c.courseId._id, label: c.courseId.title }))]} />}
         <Difficulty value={f.difficulty} onChange={(difficulty) => { setPage(1); set({ difficulty }); }} />
@@ -356,7 +355,7 @@ function BatchesView({ f, set, exp, report, busy, pickBatch, page, setPage }: Vi
           </Grid>
           <div className="grid gap-6 lg:grid-cols-2">
             <Card title="Chapter performance" flush>
-              <DataTable rows={detail.chapters} rowKey={(r) => r.chapter} caption="Chapter performance"
+              <DataTable updating={d.updating} rows={detail.chapters} rowKey={(r) => r.chapter} caption="Chapter performance"
                 empty={<EmptyState compact title="No visible chapters" body="No chapter is visible to this batch yet." />}
                 columns={[
                   { key: 'chapter', header: 'Chapter', cell: (r) => r.chapter },
@@ -377,13 +376,13 @@ function BatchesView({ f, set, exp, report, busy, pickBatch, page, setPage }: Vi
             </Card>
           </div>
           <Card title="Student performance" description="Filtered by the batch and course above" flush>
-            <DataTable rows={paged} rowKey={(r) => `${r.studentId}-${r.batchCourseId}`} caption="Batch students" empty={<EmptyState title="No students match these filters" />}
+            <DataTable updating={d.updating} rows={paged} rowKey={(r) => `${r.studentId}-${r.batchCourseId}`} caption="Batch students" empty={<EmptyState title="No students match these filters" />}
               columns={studentColumns}
               onRowClick={(r) => router.push(`/manage/analytics?tab=students&studentId=${r.studentId}&batchId=${f.batchId}`)} />
             <Pagination page={page} pageSize={25} total={rows.length} onPage={setPage} />
           </Card>
           <Card title="Students who may need support" flush>
-            <DataTable rows={detail.needsSupport} rowKey={(r) => `${r.studentId}-${r.batchCourseId}`} caption="Students needing support"
+            <DataTable updating={d.updating} rows={detail.needsSupport} rowKey={(r) => `${r.studentId}-${r.batchCourseId}`} caption="Students needing support"
               empty={<EmptyState compact title="Nobody flagged" />}
               columns={[
                 { key: 'name', header: 'Student', cell: (r) => r.name },
@@ -401,13 +400,13 @@ function BatchesView({ f, set, exp, report, busy, pickBatch, page, setPage }: Vi
 
 // ---------------------------------------------------------------------------------------------------------------- courses
 function CoursesView({ f, set, exp, report, busy, pickCourse, page, setPage }: ViewProps) {
-  const d = useApi<CourseDetailData>(f.courseId ? `/analytics/courses/${f.courseId}${qs({ batchId: f.batchId, collegeId: f.collegeId, difficulty: f.difficulty })}` : null);
+  const d = useApi<CourseDetailData>(f.courseId ? `/analytics/courses/${f.courseId}${qs({ batchId: f.batchId, collegeId: f.collegeId, difficulty: f.difficulty })}` : null, { keep: true });
   const detail = d.data;
   const rows = detail?.rows ?? [];
   const paged = rows.slice((page - 1) * 25, page * 25);
   return (
     <>
-      <FilterBar>
+      <FilterBar updating={d.updating}>
         <Combobox label="Course" value={f.courseId} selectedLabel={detail?.course.title} load={loadCourses} placeholder="Search courses" onChange={pickCourse} emptyLabel="Choose a course" />
         <Combobox label="Batch" value={f.batchId} onChange={(v) => { setPage(1); set({ batchId: v }); }} load={loadBatches} emptyLabel="All batches" />
         <Combobox label="College" value={f.collegeId} onChange={(v) => { setPage(1); set({ collegeId: v }); }} load={loadColleges} emptyLabel="All colleges" />
@@ -430,7 +429,7 @@ function CoursesView({ f, set, exp, report, busy, pickCourse, page, setPage }: V
           </Grid>
           <div className="grid gap-6 lg:grid-cols-2">
             <Card title="Batches using this course" flush>
-              <DataTable rows={detail.batches} rowKey={(r) => r._id} caption="Course batches"
+              <DataTable updating={d.updating} rows={detail.batches} rowKey={(r) => r._id} caption="Course batches"
                 empty={<EmptyState compact title="No authorized batches" />}
                 columns={[
                   { key: 'name', header: 'Batch', cell: (r) => <span className="font-medium">{r.name}</span> },
@@ -439,7 +438,7 @@ function CoursesView({ f, set, exp, report, busy, pickCourse, page, setPage }: V
                 ]} />
             </Card>
             <Card title="Chapter completion" flush>
-              <DataTable rows={detail.chapters} rowKey={(r) => r.chapter} caption="Course chapters"
+              <DataTable updating={d.updating} rows={detail.chapters} rowKey={(r) => r.chapter} caption="Course chapters"
                 empty={<EmptyState compact title="No visible chapters" />}
                 columns={[
                   { key: 'chapter', header: 'Chapter', cell: (r) => r.chapter },
@@ -450,7 +449,7 @@ function CoursesView({ f, set, exp, report, busy, pickCourse, page, setPage }: V
             </Card>
           </div>
           <Card title="Student performance" description="One row per student and batch context. The same student in two batches appears twice on purpose." flush>
-            <DataTable rows={paged} rowKey={(r) => `${r.studentId}-${r.batchCourseId}`} caption="Course students" columns={studentColumns} empty={<EmptyState title="No students match these filters" />} />
+            <DataTable updating={d.updating} rows={paged} rowKey={(r) => `${r.studentId}-${r.batchCourseId}`} caption="Course students" columns={studentColumns} empty={<EmptyState title="No students match these filters" />} />
             <Pagination page={page} pageSize={25} total={rows.length} onPage={setPage} />
           </Card>
         </>
@@ -462,13 +461,13 @@ function CoursesView({ f, set, exp, report, busy, pickCourse, page, setPage }: V
 // ---------------------------------------------------------------------------------------------------------------- chapters
 function ChaptersView({ f, set, exp, report, busy, pickCourse, page, setPage }: ViewProps) {
   const course = useApi<CourseDetail>(f.courseId ? `/courses/${f.courseId}` : null);
-  const d = useApi<ChapterDetail>(f.courseId && f.chapterId ? `/analytics/chapter${qs({ courseId: f.courseId, chapterId: f.chapterId, batchId: f.batchId, difficulty: f.difficulty })}` : null);
+  const d = useApi<ChapterDetail>(f.courseId && f.chapterId ? `/analytics/chapter${qs({ courseId: f.courseId, chapterId: f.chapterId, batchId: f.batchId, difficulty: f.difficulty })}` : null, { keep: true });
   const detail = d.data;
   const rows = detail?.items ?? [];
   const paged = rows.slice((page - 1) * 25, page * 25);
   return (
     <>
-      <FilterBar>
+      <FilterBar updating={d.updating}>
         <Combobox label="Course" value={f.courseId} selectedLabel={course.data?.title} load={loadCourses} placeholder="Search courses" onChange={pickCourse} emptyLabel="Choose a course" />
         <InlineSelect label="Chapter" value={f.chapterId} onChange={(chapterId) => { setPage(1); set({ chapterId }); }}
           options={[{ value: '', label: 'Choose a chapter' }, ...(course.data?.chapters ?? []).filter((c) => c.status === 'ACTIVE').map((c) => ({ value: c._id, label: c.title }))]} />
@@ -491,7 +490,7 @@ function ChaptersView({ f, set, exp, report, busy, pickCourse, page, setPage }: 
             <StatCard label="Average completion" value={pctText(detail.summary.avgCompletionPct)} />
           </Grid>
           <Card title={`${detail.chapter.title} — problems`} flush>
-            <DataTable rows={detail.problems} rowKey={(r) => r.slug} caption="Chapter problems"
+            <DataTable updating={d.updating} rows={detail.problems} rowKey={(r) => r.slug} caption="Chapter problems"
               empty={<EmptyState compact title="No visible problems" />}
               columns={[
                 { key: 'problem', header: 'Problem', cell: (r) => <a className="text-accent-fg hover:underline" href={`https://leetcode.com/problems/${r.slug}/`} target="_blank" rel="noopener noreferrer">{r.problem}</a> },
@@ -501,7 +500,7 @@ function ChaptersView({ f, set, exp, report, busy, pickCourse, page, setPage }: 
               ]} />
           </Card>
           <Card title="Student chapter completion" flush>
-            <DataTable rows={paged} rowKey={(r) => `${r.studentId}-${r.batchCourseId}`} caption="Chapter students" empty={<EmptyState title="No students match these filters" />}
+            <DataTable updating={d.updating} rows={paged} rowKey={(r) => `${r.studentId}-${r.batchCourseId}`} caption="Chapter students" empty={<EmptyState title="No students match these filters" />}
               columns={[
                 { key: 'roll', header: 'Roll number', cell: (r) => <span className="tabular-nums">{r.rollNumber}</span> },
                 { key: 'name', header: 'Student', cell: (r) => r.name },
@@ -529,10 +528,10 @@ interface CompletionItem {
 }
 const ofN = (n: number, total: number) => `${n} of ${total}`;
 function CompletionView({ f, set, pickCourse }: ViewProps) {
-  const d = useApi<{ days: number; items: CompletionItem[] }>(`/analytics/completion${qs({ batchId: f.batchId, courseId: f.courseId, collegeId: f.collegeId })}`);
+  const d = useApi<{ days: number; items: CompletionItem[] }>(`/analytics/completion${qs({ batchId: f.batchId, courseId: f.courseId, collegeId: f.collegeId })}`, { keep: true });
   return (
     <>
-      <FilterBar>
+      <FilterBar updating={d.updating}>
         <Combobox label="Batch" value={f.batchId} onChange={(v) => set({ batchId: v })} load={loadBatches} emptyLabel="All batches" />
         <Combobox label="Course" value={f.courseId} onChange={pickCourse} load={loadCourses} placeholder="Search courses" emptyLabel="All courses" />
       </FilterBar>
@@ -552,14 +551,14 @@ function CompletionView({ f, set, pickCourse }: ViewProps) {
                 {!c.daily.length ? <p className="text-sm text-fg-muted">No verified solves in this period.</p>
                   : <BarList items={c.daily.map((x) => ({ key: x.day, label: x.day, value: x.newSolves, sub: `${x.cumulativeSolves} solves · ${x.completionPct ?? '—'}% of assigned work` }))} format={(n) => `+${n}`} />}
               </div>
-              <DataTable rows={c.chapters} rowKey={(r) => r.chapterId} caption="Completion by chapter" empty={<EmptyState compact title="No visible chapters" />}
+              <DataTable updating={d.updating} rows={c.chapters} rowKey={(r) => r.chapterId} caption="Completion by chapter" empty={<EmptyState compact title="No visible chapters" />}
                 columns={[
                   { key: 'ch', header: 'Chapter', cell: (r) => r.chapter },
                   { key: 'p', header: 'Problems', cell: (r) => <span className="tabular-nums">{r.problems}</span> },
                   { key: 'c', header: 'Completed chapter', cell: (r) => <span className="tabular-nums">{ofN(r.completedStudents, r.students)}</span> },
                   { key: 'pct', header: 'Share', className: 'min-w-36', cell: (r) => <ProgressBar value={r.students ? (r.completedStudents / r.students) * 100 : null} size="sm" label="Chapter completion" /> },
                 ]} />
-              <DataTable rows={[...c.problems].sort((a, b) => a.completed - b.completed)} rowKey={(r) => r.slug} caption="Completion by problem (lowest first)" empty={<EmptyState compact title="No visible problems" />}
+              <DataTable updating={d.updating} rows={[...c.problems].sort((a, b) => a.completed - b.completed)} rowKey={(r) => r.slug} caption="Completion by problem (lowest first)" empty={<EmptyState compact title="No visible problems" />}
                 columns={[
                   { key: 'pr', header: 'Problem', cell: (r) => r.problem },
                   { key: 'd', header: 'Difficulty', cell: (r) => <DifficultyBadge d={r.difficulty} /> },
@@ -577,14 +576,14 @@ function ProblemsView({ f, set, exp, report, busy, pickCourse, page, setPage }: 
   const problems: Option[] = useMemo(() => (course.data?.chapters ?? []).filter((c) => !f.chapterId || c._id === f.chapterId).flatMap((c) => c.problems.filter((p) => p.status === 'ACTIVE').map((p) => ({
     value: p.slug, label: `${c.title} · ${p.title}`, detail: `#${p.order + 1} · ${p.difficulty[0] + p.difficulty.slice(1).toLowerCase()}`,
   }))), [course.data, f.chapterId]);
-  const d = useApi<ProblemDetailData>(f.courseId && f.slug ? `/analytics/problem${qs({ courseId: f.courseId, slug: f.slug, batchId: f.batchId, difficulty: f.difficulty })}` : null);
+  const d = useApi<ProblemDetailData>(f.courseId && f.slug ? `/analytics/problem${qs({ courseId: f.courseId, slug: f.slug, batchId: f.batchId, difficulty: f.difficulty })}` : null, { keep: true });
   const detail = d.data;
   const rows = detail?.items ?? [];
   const paged = rows.slice((page - 1) * 25, page * 25);
   const selected = problems.find((p) => p.value === f.slug);
   return (
     <>
-      <FilterBar>
+      <FilterBar updating={d.updating}>
         <Combobox label="Course" value={f.courseId} selectedLabel={course.data?.title} load={loadCourses} placeholder="Search courses" onChange={pickCourse} emptyLabel="Choose a course" />
         <InlineSelect label="Chapter" value={f.chapterId} onChange={(chapterId) => { setPage(1); set({ chapterId, slug: '' }); }}
           options={[{ value: '', label: 'All chapters' }, ...(course.data?.chapters ?? []).filter((c) => c.status === 'ACTIVE').map((c) => ({ value: c._id, label: c.title }))]} />
@@ -607,7 +606,7 @@ function ProblemsView({ f, set, exp, report, busy, pickCourse, page, setPage }: 
             </div>
           </Card>
           <Card title="Student records" description="Not verified means Algora has not observed accepted-submission evidence — not that the student never solved it." flush>
-            <DataTable rows={paged} rowKey={(r) => `${r.studentId}-${r.batchCourseId}`} caption="Problem students" empty={<EmptyState title="No eligible students for this problem" />}
+            <DataTable updating={d.updating} rows={paged} rowKey={(r) => `${r.studentId}-${r.batchCourseId}`} caption="Problem students" empty={<EmptyState title="No eligible students for this problem" />}
               columns={[
                 { key: 'roll', header: 'Roll number', cell: (r) => <span className="tabular-nums">{r.rollNumber}</span> },
                 { key: 'name', header: 'Student', cell: (r) => r.name },
@@ -626,13 +625,13 @@ function ProblemsView({ f, set, exp, report, busy, pickCourse, page, setPage }: 
 
 // ---------------------------------------------------------------------------------------------------------------- colleges
 function CollegesView({ f, set, exp, report, busy, pickCollege, page, setPage }: ViewProps) {
-  const d = useApi<CollegeDetailData>(f.collegeId ? `/analytics/colleges/${f.collegeId}${qs({ batchId: f.batchId, difficulty: f.difficulty })}` : null);
+  const d = useApi<CollegeDetailData>(f.collegeId ? `/analytics/colleges/${f.collegeId}${qs({ batchId: f.batchId, difficulty: f.difficulty })}` : null, { keep: true });
   const detail = d.data;
   const rows = detail?.rows ?? [];
   const paged = rows.slice((page - 1) * 25, page * 25);
   return (
     <>
-      <FilterBar>
+      <FilterBar updating={d.updating}>
         <Combobox label="College" value={f.collegeId} selectedLabel={detail ? `${detail.college.name}${detail.college.code ? ` [${detail.college.code}]` : ''}` : undefined} load={loadColleges} placeholder="Search name, code or alias" onChange={pickCollege} emptyLabel="Choose a college" />
         <Combobox label="Batch" value={f.batchId} onChange={(v) => { setPage(1); set({ batchId: v }); }} load={loadBatches} emptyLabel="All authorized batches" />
         <Difficulty value={f.difficulty} onChange={(difficulty) => { setPage(1); set({ difficulty }); }} />
@@ -662,7 +661,7 @@ function CollegesView({ f, set, exp, report, busy, pickCollege, page, setPage }:
             <StatCard label="Students needing support" value={detail.needsSupport.length} tone={detail.needsSupport.length ? 'warn' : 'default'} />
           </Grid>
           <Card title="Batch comparison" flush>
-            <DataTable rows={detail.batchComparison} rowKey={(r) => r.batchId} caption="College batches"
+            <DataTable updating={d.updating} rows={detail.batchComparison} rowKey={(r) => r.batchId} caption="College batches"
               empty={<EmptyState compact title="No batches in scope" />}
               columns={[
                 { key: 'name', header: 'Batch', cell: (r) => r.name },
@@ -672,7 +671,7 @@ function CollegesView({ f, set, exp, report, busy, pickCollege, page, setPage }:
               ]} />
           </Card>
           <Card title="Student performance" flush>
-            <DataTable rows={paged} rowKey={(r) => `${r.studentId}-${r.batchCourseId}`} caption="College students" columns={studentColumns} empty={<EmptyState title="No students match these filters" />} />
+            <DataTable updating={d.updating} rows={paged} rowKey={(r) => `${r.studentId}-${r.batchCourseId}`} caption="College students" columns={studentColumns} empty={<EmptyState title="No students match these filters" />} />
             <Pagination page={page} pageSize={25} total={rows.length} onPage={setPage} />
           </Card>
         </>
@@ -685,14 +684,14 @@ function CollegesView({ f, set, exp, report, busy, pickCollege, page, setPage }:
 function AttendanceView({ f, set, attendanceScope, attendanceExport, busy, exp }: { f: PageState; set: SetState; attendanceScope: Record<string, string>; attendanceExport: (type: string, format: 'csv' | 'xlsx') => string; busy: string | null; exp: (key: string, path: string) => void; report: (type: string, format: 'csv' | 'xlsx', extra?: Record<string, string | undefined>) => string }) {
   const [threshold, setThreshold] = useState('75');
   const range = { ...attendanceScope, sessionType: '' };
-  const daily = useApi<{ days: DailyRow[] }>(f.from && f.to ? `/attendance/analytics/daily${qs({ ...range, from: f.from, to: f.to })}` : null);
-  const batches = useApi<AttendanceOverview>(`/attendance/analytics/batches${qs(range)}`);
-  const low = useApi<{ items: LowAttendanceRow[]; total: number; threshold: number }>(`/attendance/analytics/low${qs({ ...range, threshold, pageSize: 100 })}`);
+  const daily = useApi<{ days: DailyRow[] }>(f.from && f.to ? `/attendance/analytics/daily${qs({ ...range, from: f.from, to: f.to })}` : null, { keep: true });
+  const batches = useApi<AttendanceOverview>(`/attendance/analytics/batches${qs(range)}`, { keep: true });
+  const low = useApi<{ items: LowAttendanceRow[]; total: number; threshold: number }>(`/attendance/analytics/low${qs({ ...range, threshold, pageSize: 100 })}`, { keep: true });
   const days = daily.data?.days ?? [];
   const weighted = batches.data?.weighted;
   return (
     <>
-      <FilterBar>
+      <FilterBar updating={daily.updating || batches.updating || low.updating}>
         <Combobox label="Batch" value={f.batchId} onChange={(v) => set({ batchId: v })} load={loadBatches} emptyLabel="All batches" />
         <Combobox label="College" value={f.collegeId} onChange={(v) => set({ collegeId: v })} load={loadColleges} emptyLabel="All colleges" />
         <label className="text-xs text-fg-muted">From <input type="date" value={f.from} onChange={(e) => set({ from: e.target.value })} className="ml-1 rounded-md bg-surface px-2 py-1 text-sm ring-1 ring-inset ring-line-strong" /></label>
@@ -721,7 +720,7 @@ function AttendanceView({ f, set, attendanceScope, attendanceExport, busy, exp }
             ) : <p className="py-6 text-center text-sm text-fg-subtle">No attendance has been recorded for this period.</p>}
           </Card>
           <Card title="Batch attendance" flush>
-            <DataTable rows={batches.data?.items ?? []} rowKey={(r) => r.batchId} caption="Batch attendance"
+            <DataTable updating={batches.updating} rows={batches.data?.items ?? []} rowKey={(r) => r.batchId} caption="Batch attendance"
               empty={<EmptyState title="No batches in scope" />}
               columns={[
                 { key: 'name', header: 'Batch', cell: (r) => r.name },
@@ -733,7 +732,7 @@ function AttendanceView({ f, set, attendanceScope, attendanceExport, busy, exp }
               ]} />
           </Card>
           <Card title={`Students below ${threshold}%`} description="Students with no eligible finalized sessions are never flagged" flush>
-            <DataTable rows={low.data?.items ?? []} rowKey={(r) => `${r.studentId}-${r.batchId}`} caption="Low attendance"
+            <DataTable updating={low.updating} rows={low.data?.items ?? []} rowKey={(r) => `${r.studentId}-${r.batchId}`} caption="Low attendance"
               empty={<EmptyState title="No students below this threshold" />}
               columns={[
                 { key: 'roll', header: 'Roll number', cell: (r) => <span className="tabular-nums">{r.rollNumber}</span> },
@@ -769,13 +768,16 @@ type PageState = { tab: string; batchId: string; courseId: string; chapterId: st
 type SetState = (patch: Partial<PageState>) => void;
 interface ViewProps { f: PageState; set: SetState; scope: Record<string, string>; exp: (key: string, path: string) => void; report: (type: string, format: 'csv' | 'xlsx', extra?: Record<string, string | undefined>) => string; busy: string | null; page: number; setPage: (p: number) => void; pickBatch: (id: string) => void; pickCourse: (id: string) => void; pickCollege: (id: string) => void }
 
-function FilterBar({ children }: { children: React.ReactNode }) {
-  return <div className="flex flex-wrap items-center gap-2" role="search" aria-label="Analytics filters">{children}</div>;
+function FilterBar({ children, updating = false }: { children: React.ReactNode; updating?: boolean }) {
+  return <div className="flex flex-wrap items-center gap-2" role="search" aria-label="Analytics filters">{children}<Updating active={updating} /></div>;
 }
 function Difficulty({ value, onChange }: { value: string; onChange: (v: string) => void }) {
   return <InlineSelect label="Difficulty" value={value} onChange={onChange}
     options={[{ value: '', label: 'All difficulties' }, { value: 'EASY', label: 'Easy' }, { value: 'MEDIUM', label: 'Medium' }, { value: 'HARD', label: 'Hard' }]} />;
 }
+/** Export status (Preparing download… / failure) for the analytics page, shown next to whichever export menu is on screen. */
+const ExportStatus = createContext<ReactNode>(null);
 function ExportMenu({ label, items, busy }: { label: string; items: { key: string; label: string; onSelect: () => void }[]; busy: string | null }) {
-  return <Menu label={label} icon={<Download size={15} aria-hidden />} variant="secondary" items={items.map((i) => ({ label: busy === i.key ? `${i.label}…` : i.label, onSelect: i.onSelect, disabled: !!busy }))} />;
+  const status = useContext(ExportStatus);
+  return <span className="inline-flex flex-wrap items-center gap-2">{status}<Menu label={label} icon={<Download size={15} aria-hidden />} variant="secondary" items={items.map((i) => ({ label: i.label, onSelect: i.onSelect, disabled: !!busy }))} /></span>;
 }

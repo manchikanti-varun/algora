@@ -2,6 +2,7 @@
 import Link from 'next/link';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { useEffect, type ReactNode } from 'react';
+import { LinkPending } from './async';
 import { cx } from './format';
 
 /** Sets the browser tab title ("Batches · Algora"). Every page calls this through PageHeader. */
@@ -17,7 +18,7 @@ export const Breadcrumbs = ({ items }: { items: Crumb[] }) => (
         <li key={i} className="flex min-w-0 items-center gap-1">
           {i > 0 && <ChevronRight size={13} aria-hidden className="shrink-0" />}
           {c.href && i < items.length - 1
-            ? <Link href={c.href} className="truncate hover:text-fg hover:underline">{c.label}</Link>
+            ? <Link href={c.href} className="inline-flex min-w-0 items-center gap-1 hover:text-fg hover:underline"><span className="truncate">{c.label}</span><LinkPending className="!size-3" /></Link>
             : <span aria-current={i === items.length - 1 ? 'page' : undefined} className="truncate">{c.label}</span>}
         </li>
       ))}

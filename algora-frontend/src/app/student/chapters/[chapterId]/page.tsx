@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { CheckCircle2, ChevronLeft, ChevronRight, Circle, ExternalLink, Sparkles } from 'lucide-react';
 import { Suspense, useEffect, useState } from 'react';
-import { Button, ButtonLink, Card, DifficultyBadge, EmptyState, ErrorState, FilterChips, InlineSelect, PageHeader, PageSkeleton, ProgressBar, SearchInput } from '@/components/ui';
+import { Button, ButtonLink, Card, DifficultyBadge, EmptyState, ErrorState, FilterChips, InlineSelect, PageHeader, PageSkeleton, ProgressBar, SearchInput, LinkPending } from '@/components/ui';
 import { FeedbackForm } from '@/components/student/FeedbackForm';
 import { useSync } from '@/components/student/SyncProvider';
 import { solvedLabel, SubmissionDetails } from '@/components/student/SubmissionDetails';
@@ -43,7 +43,8 @@ function Inner() {
   const courses = useApi<{ items: Course[] }>(batchCourseId ? null : '/student/courses');
   const found = courses.data?.items.find((c) => c.chapters.some((ch) => ch._id === chapterId))?.batchCourseId;
   useEffect(() => { if (!batchCourseId && found) router.replace(`/student/chapters/${chapterId}${qs({ batchCourseId: found })}`); }, [batchCourseId, found, chapterId, router]);
-  const r = useApi<R>(batchCourseId ? `/student/chapters/${chapterId}${qs({ batchCourseId, v: version })}` : null);
+  // Kept on screen while it refreshes after a progress update; the next chapter starts from its own skeleton.
+  const r = useApi<R>(batchCourseId ? `/student/chapters/${chapterId}${qs({ batchCourseId, v: version })}` : null, { keep: `chapter:${chapterId}:${batchCourseId}` });
   const refreshChapter = r.reload;
   useEffect(() => {
     if (!batchCourseId) return;
@@ -54,10 +55,10 @@ function Inner() {
   if (!batchCourseId) {
     if (courses.error) return <ErrorState message={courses.error} retry={courses.reload} />;
     if (courses.data && !found) return <NotAvailable />;
-    return <PageSkeleton />;
+    return <PageSkeleton variant="list" rows={5} label="Loading chapter" />;
   }
   if (r.error) return r.error === 'Chapter not found' ? <NotAvailable /> : <ErrorState message={r.error} retry={r.reload} />;
-  if (!r.data) return <PageSkeleton />;
+  if (!r.data) return <PageSkeleton variant="list" rows={5} label="Loading chapter" />;
   const d = r.data;
   const selectedProblem = d.problems.find((problem) => problem._id === (mentor || initialAi));
   const closeMentor = () => {
@@ -152,12 +153,12 @@ function Inner() {
           {d.prev ? (
             <Link href={link(d.prev)} prefetch={false} className="flex items-center gap-3 rounded-lg border border-line bg-surface p-4 transition-colors hover:border-line-strong hover:bg-hover">
               <ChevronLeft size={18} aria-hidden className="shrink-0 text-fg-subtle" />
-              <span className="min-w-0"><span className="block text-xs text-fg-subtle">Previous chapter</span><span className="block truncate text-sm font-medium text-fg">{d.prev.title}</span></span>
+              <span className="min-w-0"><span className="flex items-center gap-1.5 text-xs text-fg-subtle">Previous chapter<LinkPending className="!size-3" /></span><span className="block truncate text-sm font-medium text-fg">{d.prev.title}</span></span>
             </Link>
           ) : <span />}
           {d.next ? (
             <Link href={link(d.next)} prefetch={false} className="flex items-center justify-end gap-3 rounded-lg border border-line bg-surface p-4 text-right transition-colors hover:border-line-strong hover:bg-hover sm:col-start-2">
-              <span className="min-w-0"><span className="block text-xs text-fg-subtle">Next chapter</span><span className="block truncate text-sm font-medium text-fg">{d.next.title}</span></span>
+              <span className="min-w-0"><span className="flex items-center justify-end gap-1.5 text-xs text-fg-subtle"><LinkPending className="!size-3" />Next chapter</span><span className="block truncate text-sm font-medium text-fg">{d.next.title}</span></span>
               <ChevronRight size={18} aria-hidden className="shrink-0 text-fg-subtle" />
             </Link>
           ) : null}
@@ -166,4 +167,4 @@ function Inner() {
     </div>
   );
 }
-export default function Page() { return <Suspense fallback={<PageSkeleton />}><Inner /></Suspense>; }
+export default function Page() { return <Suspense fallback={<PageSkeleton variant="list" rows={5} label="Loading chapter" />}><Inner /></Suspense>; }
