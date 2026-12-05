@@ -2,7 +2,7 @@
 import { Plus } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { ButtonLink, Card, DataTable, EmptyState, ErrorState, fmtDate, InlineSelect, PageHeader, Pagination, SearchInput, StatusBadge, TableSkeleton, LinkPending } from '@/components/ui';
+import { ButtonLink, Card, DataTable, EmptyState, ErrorState, fmtDate, InlineSelect, PageHeader, Pagination, SearchInput, StatusBadge, TableSkeleton, LinkPending, LinkifiedText } from '@/components/ui';
 import { useApi, useDebounced } from '@/hooks/useApi';
 import { useUrlState } from '@/hooks/useUrlState';
 import { qs } from '@/lib/api';
@@ -37,7 +37,7 @@ export default function Page() {
           columns={[
             { key: 't', header: 'Course', cell: (c) => <div className="min-w-0 max-w-sm">
               <Link className="inline-flex items-center gap-1.5 font-medium text-accent-fg hover:underline" href={`/manage/courses/${c._id}`}>{c.title}<LinkPending className="!size-3" /></Link>
-              {c.description && <p className="truncate text-[13px] text-fg-muted">{c.description}</p>}
+              {c.description && <p className="truncate text-[13px] text-fg-muted"><LinkifiedText text={c.description} /></p>}
             </div> },
             { key: 'ch', header: 'Chapters', cell: (c) => <span className="tabular-nums">{c.chapterCount ?? 0}</span> },
             { key: 'p', header: 'Problems', cell: (c) => <span className="tabular-nums">{c.problemCount ?? 0}</span> },

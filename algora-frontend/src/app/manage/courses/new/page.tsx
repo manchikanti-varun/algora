@@ -22,7 +22,7 @@ export default function Page() {
         <form onSubmit={submit} className="space-y-4">
           {err && <Notice tone="error">{err}</Notice>}
           <Input label="Title" name="title" required maxLength={150} placeholder="Java & DSA" autoFocus />
-          <Textarea label="Description" name="description" maxLength={5000} rows={4} />
+          <Textarea label="Description" name="description" maxLength={5000} rows={4} hint="Web addresses (https://… or www.…) become clickable links." />
           <div className="flex gap-2"><Button loading={busy} type="submit">Create course</Button><Button variant="ghost" type="button" onClick={() => router.push('/manage/courses')}>Cancel</Button></div>
         </form>
       </Card>

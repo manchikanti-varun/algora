@@ -2,7 +2,7 @@
 import { Archive, ChevronDown, ChevronUp, Download, ExternalLink, ListChecks, Pencil, Plus } from 'lucide-react';
 import { useParams } from 'next/navigation';
 import { useState, type FormEvent } from 'react';
-import { ActionError, Badge, Button, ButtonLink, Card, Checkbox, DifficultyBadge, EmptyState, ErrorState, IconButton, Input, Menu, Modal, Notice, PageHeader, PageSkeleton, Select, StatusBadge, Tabs, Textarea, useConfirm, useDownload, useToast, Updating } from '@/components/ui';
+import { ActionError, Badge, Button, ButtonLink, Card, Checkbox, DifficultyBadge, EmptyState, ErrorState, IconButton, Input, Menu, Modal, Notice, PageHeader, PageSkeleton, Select, StatusBadge, Tabs, Textarea, useConfirm, useDownload, useToast, Updating, LinkifiedText } from '@/components/ui';
 import { BulkProblemLookup, CatalogBrowser, type CatalogEntry } from '@/components/manage/ProblemLibrary';
 import { useApi } from '@/hooks/useApi';
 import { useTrackRecent } from '@/hooks/useRecent';
@@ -102,7 +102,7 @@ export default function Page() {
             { label: 'Archive course', icon: <Archive size={15} aria-hidden />, danger: true, hidden: course.status === 'ARCHIVED', onSelect: () => void setStatus('ARCHIVED', 'Course archived') },
           ]} />
         </>} />
-      {course.description && <p className="-mt-3 mb-5 max-w-3xl whitespace-pre-line text-sm text-fg-muted">{course.description}</p>}
+      {course.description && <p className="-mt-3 mb-5 max-w-3xl whitespace-pre-line text-sm text-fg-muted"><LinkifiedText text={course.description} /></p>}
       <div className="mb-5"><Notice tone="info">This is the reusable course. Changes to chapters and problems apply to every batch that uses it. To show or hide chapters, or collect feedback, for one batch, open that batch and use its Chapter Access tab.</Notice></div>
       {!can && <div className="mb-5"><Notice tone="info">You can view this course. Editing requires course permission from the Super Admin.</Notice></div>}
       <Tabs active={tab} onChange={(k) => setUrl({ tab: k })} tabs={[{ key: 'content', label: 'Content' }, { key: 'preview', label: 'Student preview' }]}>
@@ -142,7 +142,7 @@ export default function Page() {
                         { label: 'Archive chapter', icon: <Archive size={15} aria-hidden />, danger: true, onSelect: () => void archiveChapter(ch) },
                       ]} />
                     </>)}>
-                  {ch.description && <p className="mb-3 text-sm text-fg-muted">{ch.description}</p>}
+                  {ch.description && <p className="mb-3 whitespace-pre-line text-sm text-fg-muted"><LinkifiedText text={ch.description} /></p>}
                   {can && !archived && activeProbs.length > 0 && <div className="mb-2">
                     <Checkbox label={`Select all in ${ch.title}`} checked={selected.length === activeProbs.length}
                       onChange={(e) => select(e.target.checked ? activeProbs.map((p) => p._id) : [])} />
@@ -304,7 +304,7 @@ function CourseModal({ open, course, onClose, onSave, busy, error }: { open: boo
     <Modal open={open} onClose={onClose} title="Edit course" footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button loading={busy} disabled={!t.trim() || error?.check === 'checking'} onClick={() => onSave({ title: t, description: d })}>Save</Button></>}>
       {error && <ActionError compact state={error} retryable={false} />}
       <Input label="Title" value={t} onChange={(e) => setT(e.target.value)} maxLength={150} />
-      <Textarea label="Description" value={d} onChange={(e) => setD(e.target.value)} rows={4} maxLength={5000} />
+      <Textarea label="Description" value={d} onChange={(e) => setD(e.target.value)} rows={4} maxLength={5000} hint="Web addresses (https://… or www.…) become clickable links." />
     </Modal>
   );
 }
@@ -314,7 +314,7 @@ function ChapterModal({ open, ch, onClose, onSave, busy, error }: { open: boolea
     <Modal open={open} onClose={onClose} title={ch ? 'Edit chapter' : 'Add chapter'} footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button loading={busy} disabled={!t.trim() || error?.check === 'checking'} onClick={() => onSave({ title: t, description: d })}>Save</Button></>}>
       {error && <ActionError compact state={error} retryable={false} />}
       <Input label="Title" value={t} onChange={(e) => setT(e.target.value)} maxLength={150} autoFocus />
-      <Textarea label="Description (optional)" value={d} onChange={(e) => setD(e.target.value)} maxLength={5000} />
+      <Textarea label="Description (optional)" value={d} onChange={(e) => setD(e.target.value)} maxLength={5000} hint="Web addresses (https://… or www.…) become clickable links." />
     </Modal>
   );
 }

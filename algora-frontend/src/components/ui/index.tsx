@@ -13,3 +13,4 @@ export * from './table';
 export * from './overlay';
 export * from './combobox';
 export * from './async';
+export * from './linkify';

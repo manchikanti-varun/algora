@@ -1,7 +1,7 @@
 'use client';
 import { Suspense, useState, type FormEvent } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { Badge, Button, Card, Checkbox, DataTable, DifficultyBadge, DownloadButton, ErrorState, Grid, Notice, PageHeader, Select, StatCard, StatusBadge, Tabs, Textarea, useToast } from '@/components/ui';
+import { Badge, Button, Card, Checkbox, DataTable, DifficultyBadge, DownloadButton, ErrorState, Grid, Notice, PageHeader, Select, StatCard, StatusBadge, Tabs, Textarea, useToast, LinkifiedText } from '@/components/ui';
 import { useAction } from '@/hooks/useAction';
 import { useApi } from '@/hooks/useApi';
 import { api, errorMessage, qs } from '@/lib/api';
@@ -112,7 +112,7 @@ function Workspace() {
         ) : <p className="text-sm text-fg-muted">{usage.loading ? 'Loading usage…' : 'No activity in the last 30 days.'}</p>)}
       </Card>}
       {doc && <div className="space-y-5 print:hidden">
-        <Card title={doc.chapter.title} description={[doc.course.title, doc.chapter.description, difficulty].filter(Boolean).join(' · ')}>
+        <Card title={doc.chapter.title} description={<LinkifiedText text={[doc.course.title, doc.chapter.description, difficulty].filter(Boolean).join(' · ')} />}>
           <Grid>
             <StatCard label="Assigned" value={doc.problems.length} />
             <StatCard label="Prepared" value={prepared.length} />

@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { CheckCircle2, ChevronLeft, ChevronRight, ExternalLink, History, Info, MessageSquareText, MoreHorizontal, Sparkles } from 'lucide-react';
 import { Suspense, useEffect, useState } from 'react';
-import { Button, ButtonLink, Card, DifficultyBadge, EmptyState, ErrorState, FilterChips, IconButton, IconLink, InlineSelect, LinkPending, Menu, Modal, PageHeader, PageSkeleton, Popover, ProgressBar, SearchInput } from '@/components/ui';
+import { Button, ButtonLink, Card, DifficultyBadge, EmptyState, ErrorState, FilterChips, IconButton, IconLink, InlineSelect, LinkPending, Menu, Modal, PageHeader, PageSkeleton, Popover, ProgressBar, SearchInput, LinkifiedText } from '@/components/ui';
 import { FeedbackForm } from '@/components/student/FeedbackForm';
 import { useSync } from '@/components/student/SyncProvider';
 import { ProblemDetails } from '@/components/student/ProblemDetails';
@@ -93,7 +93,7 @@ function Inner() {
   ];
   return (
     <div className="space-y-6">
-      <PageHeader title={d.chapter.title} subtitle={d.chapter.description ? <span className="block max-w-3xl whitespace-pre-line">{d.chapter.description}</span> : d.batchName}
+      <PageHeader title={d.chapter.title} subtitle={d.chapter.description ? <span className="block max-w-3xl whitespace-pre-line"><LinkifiedText text={d.chapter.description} /></span> : d.batchName}
         breadcrumbs={[{ label: 'My Learning', href: '/student/courses' }, { label: d.course.title, href: `/student/courses/${batchCourseId}` }, { label: d.chapter.title }]}
         actions={(d.problems.length > 0 || d.feedback?.open) && (
           <div className="flex flex-wrap items-center justify-end gap-4">
