@@ -26,6 +26,7 @@ import { studentRouter } from './modules/student/student.routes';
 import { trainerRequestsRouter, trainersRouter } from './modules/trainers/trainers.routes';
 import { adminAi } from './modules/ai/admin.routes';
 import { staffAi } from './modules/ai/staff.routes';
+import { batchAiUsage } from './modules/ai/credits.routes';
 import { requireAuth } from './middleware/auth';
 import { attendanceRouter } from './modules/attendance/attendance.routes';
 
@@ -98,6 +99,7 @@ export function createApp() {
   ai.use(requireAuth, (_req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
   ai.use('/preparation', staffAi);
   ai.use('/management', adminAi);
+  ai.use('/batch-usage', batchAiUsage);
   api.use('/ai', ai);
   api.use('/audit-logs', auditRouter);
   app.use('/api/v1', api);

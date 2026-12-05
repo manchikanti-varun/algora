@@ -14,4 +14,19 @@ export function rememberAiDraft(key: string, values: Record<string, string>) {
   drafts.set(key, { values: safe, expiresAt: Date.now() + 3600000 });
   if (drafts.size > 12) drafts.delete(drafts.keys().next().value!);
 }
-export function clearAiDrafts() { drafts.clear(); }
+export function clearAiDrafts() { drafts.clear(); pendingKeys.clear(); }
+/**
+ * The request key of an unfinished send, remembered with a fingerprint of what was sent. Retrying the same content reuses the key,
+ * so the server can recognise a repeat and never charge twice. It survives closing and reopening the mentor.
+ */
+interface Pending { key: string; fingerprint: string; expiresAt: number }
+const pendingKeys = new Map<string, Pending>();
+export function readAiKey(draftKey: string, fingerprint: string) {
+  const pending = pendingKeys.get(draftKey);
+  return pending && pending.fingerprint === fingerprint && pending.expiresAt > Date.now() ? pending.key : null;
+}
+export function rememberAiKey(draftKey: string, fingerprint: string, key: string) {
+  pendingKeys.set(draftKey, { key, fingerprint, expiresAt: Date.now() + 600_000 });
+  if (pendingKeys.size > 12) pendingKeys.delete(pendingKeys.keys().next().value!);
+}
+export const forgetAiKey = (draftKey: string) => { pendingKeys.delete(draftKey); };

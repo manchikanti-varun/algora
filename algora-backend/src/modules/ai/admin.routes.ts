@@ -10,6 +10,7 @@ import { AiBatch, AiProvider, AiSettings, AiUsage } from '../../models/ai';
 import { audit } from '../audit/audit';
 import { toXlsx } from '../analytics/analytics.routes';
 import { toCsv } from '../../lib/csv';
+import { creditsAdmin } from './credits.routes';
 import { defaults, groqModelFor, limitsSchema, providerLimits, workloads, type Workload } from './policy';
 import { budgetSnapshots, completion, currentBudgets, eligible, encrypt, encryptionReady, limited, listProviderModels, settings, todayStart, unavailable, workloadBudgets } from './runtime';
 
@@ -55,6 +56,7 @@ function publicConfig(row: Provider) {
 
 export const adminAi = Router();
 adminAi.use(requireRole('SUPER_ADMIN'));
+adminAi.use('/credits', creditsAdmin);
 adminAi.get('/settings', async (_req, res) => {
   const [rows, budgets] = await Promise.all([Promise.all(workloads.map(async (workload) => ({ workload, ...await settings(workload) }))), workloadBudgets()]);
   res.json({ encryptionReady: encryptionReady(), workloads: rows.map((row) => ({ ...row, budget: budgets.get(row.workload) })), providers: providerNames, customEndpoints });

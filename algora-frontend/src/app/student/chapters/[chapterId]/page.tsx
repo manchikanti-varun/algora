@@ -13,6 +13,7 @@ import { SolveBadge, solvedCount, TrackingNotice, useSolveState } from '@/compon
 import { useApi } from '@/hooks/useApi';
 import { useUrlState } from '@/hooks/useUrlState';
 import { api, qs } from '@/lib/api';
+import type { Mode } from '@/components/ai/StudentMentor';
 const StudentMentor = dynamic(() => import('@/components/ai/StudentMentor'), { ssr: false });
 interface P { _id: string; title: string; url: string; slug: string; difficulty: 'EASY' | 'MEDIUM' | 'HARD'; problemNumber: number | null; points: number; topics: string[]; verified: boolean; catalogEligible?: boolean; hasAiHistory?: boolean; evidence: { firstVerifiedAt: string | null; earliestObservedSolvedAt?: string | null; latestObservedSolvedAt: string | null; submissionUrl?: string | null; submissionCount?: number } | null }
 interface R { chapter: { _id: string; title: string; description?: string; studentAiEnabled: boolean; aiEnabled: boolean }; course: { _id: string; title: string }; batchName: string; feedback?: { open: boolean }; problems: P[]; prev: { _id: string; title: string } | null; next: { _id: string; title: string } | null }
@@ -35,6 +36,7 @@ function Inner() {
   const batchCourseId = searchParams.get('batchCourseId') ?? '';
   const initialAi = searchParams.get('ai');
   const [mentor, setMentor] = useState<string | null>(null);
+  const [mentorMode, setMentorMode] = useState<Mode | undefined>();
   const [detailsFor, setDetailsFor] = useState<P | null>(null);
   const [historyFor, setHistoryFor] = useState<{ slug: string; title: string } | null>(null);
   const stateOf = useSolveState();
@@ -67,6 +69,7 @@ function Inner() {
   const selectedProblem = d.problems.find((problem) => problem._id === (mentor || initialAi));
   const closeMentor = () => {
     setMentor(null);
+    setMentorMode(undefined);
     if (initialAi) {
       const params = new URLSearchParams(searchParams);
       params.delete('ai');
@@ -184,12 +187,12 @@ function Inner() {
       <Modal open={!!detailsFor} onClose={() => setDetailsFor(null)} title="Problem details" description={detailsFor?.title}>
         {detailsFor && <ProblemDetails key={detailsFor._id} problemId={detailsFor._id} batchCourseId={batchCourseId}
           onOpenOriginal={() => practice(detailsFor)}
-          onOpenHints={d.chapter.aiEnabled ? () => { setMentor(detailsFor._id); setDetailsFor(null); } : undefined} />}
+          onOpenHints={d.chapter.aiEnabled ? () => { setMentorMode('Hint'); setMentor(detailsFor._id); setDetailsFor(null); } : undefined} />}
       </Modal>
       <Modal open={!!historyFor} onClose={() => setHistoryFor(null)} title="Submission history" description={historyFor?.title}>
         {historyFor && <SubmissionDetails key={`${historyFor.slug}:${version}`} slug={historyFor.slug} />}
       </Modal>
-      {selectedProblem && <StudentMentor key={selectedProblem._id} selection={{ batchCourseId, problemId: selectedProblem._id }} close={closeMentor} chapterAvailable={d.chapter.aiEnabled} onAvailabilityChange={refreshChapter} />}
+      {selectedProblem && <StudentMentor key={selectedProblem._id} selection={{ batchCourseId, problemId: selectedProblem._id }} close={closeMentor} initialMode={mentorMode} chapterAvailable={d.chapter.aiEnabled} onAvailabilityChange={refreshChapter} />}
       {(d.prev || d.next) && (
         <nav className="grid gap-3 sm:grid-cols-2" aria-label="Chapter navigation">
           {d.prev ? (

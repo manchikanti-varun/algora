@@ -55,14 +55,14 @@ export async function studentProblem(user: UserDoc, batchCourseId: string, probl
   ]);
   if (!chapter || !visible) throw notFound('Practice problem not found');
   const mentor = await settings('STUDENT_MENTOR');
-  const allowed = visible.studentAiEnabled === true && !!catalog
-    && mentor.enabled && batchAiAvailable(controls, String(context.course._id))
-    && await configuredProvider('STUDENT_MENTOR', mentor);
+  // `access` is policy only. `allowed` also needs a working provider. Published hints are served on `access` alone.
+  const access = visible.studentAiEnabled === true && !!catalog && mentor.enabled && batchAiAvailable(controls, String(context.course._id));
+  const allowed = access && await configuredProvider('STUDENT_MENTOR', mentor);
   return {
     batchId: String(context.bc.batchId), courseId: String(context.course._id), chapterId: String(chapter._id), problemId,
     course: context.course.title, chapter: chapter.title, title: problem.title, difficulty: problem.difficulty,
     slug: problem.slug, url: problem.url, number: catalog?.problemNumber, topics: catalog?.topics ?? [],
-    catalogId: catalog ? String(catalog._id) : undefined, allowed, daily: controls?.daily,
+    catalogId: catalog ? String(catalog._id) : undefined, access, allowed, daily: controls?.daily,
   };
 }
 

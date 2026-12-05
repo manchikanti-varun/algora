@@ -14,7 +14,7 @@ export interface ProblemDetails {
   topics?: string[];
   /** Only when the catalog source says the problem is premium on LeetCode. */
   premium?: true;
-  /** Algora-authored hints exist and the student may use them (Ask AI is available for this problem). */
+  /** Algora-authored hints exist and the student may use them (Ask AI is on for this chapter, even if the provider is down). */
   hints?: true;
 }
 /**
@@ -34,7 +34,8 @@ export async function problemDetails(user: UserDoc, ctx: StudentContext, problem
       ? await CatalogProblem.findById(problem.catalogId, 'isPremium problemNumber topics').lean()
       : null;
     const hints = access.studentAiEnabled === true && !!problem.catalogId
-      && (await studentProblem(user, String(ctx.bc._id), problemId)).allowed
+      // Published hints are served without a provider call, so the link follows chapter access, not provider health.
+      && (await studentProblem(user, String(ctx.bc._id), problemId)).access
       && !!(await AiHint.exists({ catalogId: problem.catalogId, courseId: String(ctx.course._id), status: 'PUBLISHED' }));
     return {
       _id: String(problem._id), title: problem.title, difficulty: problem.difficulty, url: problem.url,

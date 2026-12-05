@@ -1,6 +1,7 @@
 'use client';
 import { useState, type FormEvent } from 'react';
 import { Badge, Button, Card, Checkbox, DataTable, DescriptionList, DownloadButton, ErrorState, Grid, InlineSelect, Input, Menu, Notice, PageHeader, SearchInput, Select, StatCard, StatusBadge, Tabs, useConfirm, useToast } from '@/components/ui';
+import { CreditLimits, CreditsDashboard } from '@/components/ai/CreditsDashboard';
 import { ProviderConfigForm, type ProviderConfig as Config } from '@/components/ai/ProviderConfigForm';
 import { useApi } from '@/hooks/useApi';
 import { api, errorMessage, qs } from '@/lib/api';
@@ -21,7 +22,7 @@ const filters: Record<typeof filterKeys[number], string> = {
   configId: 'Configuration ID', model: 'Model', status: 'Request status',
 };
 const limitLabels: Record<string, string> = {
-  daily: 'Personal daily allowance', minute: 'Personal requests per minute', requestsDay: 'Workload requests per day',
+  daily: 'Daily credits per student (default)', minute: 'Personal requests per minute', requestsDay: 'Workload requests per day',
   requestsMinute: 'Workload requests per minute', tokensDay: 'Workload tokens per day', tokensMinute: 'Workload tokens per minute',
   concurrency: 'Concurrent requests', output: 'Maximum output tokens', context: 'Maximum input budget', code: 'Maximum code characters',
   generationDay: 'Staff generation requests per person per day', conversationDay: 'Staff follow-ups per person per day',
@@ -55,6 +56,8 @@ export default function Page() {
       { key: 'overview', label: 'Overview' },
       { key: 'student', label: 'Student AI' },
       { key: 'staff', label: 'Staff AI' },
+      { key: 'credits', label: 'Student credits' },
+      { key: 'limits', label: 'Credit limits & top-ups' },
       { key: 'usage', label: 'Usage analytics' },
       { key: 'student-limits', label: 'Student settings' },
       { key: 'staff-limits', label: 'Staff settings' },
@@ -78,6 +81,8 @@ export default function Page() {
       .map((item) => <Limits key={`${tab}:${item.workload}:${JSON.stringify(item.limits)}:${item.enabled}`} item={item} education={tab === 'education'} refresh={settings.reload} />)}
     {tab === 'failover' && <FailoverHistory items={providers.data?.items ?? []} />}
     {tab === 'batches' && <Batches />}
+    {tab === 'credits' && <CreditsDashboard />}
+    {tab === 'limits' && <CreditLimits />}
     {tab === 'usage' && <>
       <Card title="Usage filters" flush>
         <form onSubmit={(e) => { e.preventDefault(); setQuery(draft); }}>
@@ -394,7 +399,7 @@ function BatchForm({ batch, refresh }: { batch: Batch; refresh: () => Promise<vo
         { value: 'disable', label: 'Explicitly disable for this batch' },
       ]} />
     <div className="grid gap-3 sm:grid-cols-2">
-      <Input name="daily" label="Daily allowance override" type="number" min={1} max={1000} defaultValue={c?.daily} />
+      <Input name="daily" label="Daily credits override (this batch)" type="number" min={1} max={1000} defaultValue={c?.daily} />
       <Input name="courseIds" label="Allowed course IDs (optional)" defaultValue={c?.courseIds.join(', ')} />
       <Input name="startsAt" type="date" label="Available from (optional)" defaultValue={indiaDate(c?.startsAt)} />
       <Input name="endsAt" type="date" label="Disable from (optional)" defaultValue={indiaDate(c?.endsAt)} />

@@ -139,7 +139,9 @@ async function acquireSlot(prefix: string, slots: number) {
   throw limited('AI is busy. Try again in a moment.');
 }
 
-export async function completion<T>(workload: Workload, attribution: Attribution, system: string, data: unknown, validate: (value: unknown) => T, configId?: string, authorize?: () => Promise<void>, outputSchema?: z.ZodType) {
+/** `maxOutput` lowers the response budget for one request. `attemptCap` is the per-day provider-attempt ceiling for the student (the effective credit limit times three). */
+export interface CompletionLimits { maxOutput?: number; attemptCap?: number }
+export async function completion<T>(workload: Workload, attribution: Attribution, system: string, data: unknown, validate: (value: unknown) => T, configId?: string, authorize?: () => Promise<void>, outputSchema?: z.ZodType, limits?: CompletionLimits) {
   const config = await settings(workload);
   const test = attribution.action === 'CONNECTION_TEST';
   if (!test && !config.enabled) throw unavailable('This AI workload is disabled.');
@@ -170,14 +172,15 @@ export async function completion<T>(workload: Workload, attribution: Attribution
       if (id !== primaryId && backupUsed >= config.maxBackups) break;
       const reason = failure?.code;
       try {
-        const base = test ? Math.min(64, provider.outputLimit ?? 64) : Math.min(config.limits.output, provider.outputLimit ?? config.limits.output);
+        const wanted = Math.min(config.limits.output, limits?.maxOutput ?? config.limits.output);
+        const base = test ? Math.min(64, provider.outputLimit ?? 64) : Math.min(wanted, provider.outputLimit ?? wanted);
         const output = outputBudget(provider, base, provider.outputLimit);
         const schema = providerName(provider) === 'ANTHROPIC' && provider.outputMode !== 'PROMPT_JSON' && outputSchema
           ? grammarSchema(z.toJSONSchema(outputSchema)) : undefined;
         const estimate = inputEstimate + (schema ? Buffer.byteLength(JSON.stringify(schema)) : 0);
         if (id !== primaryId && estimate > (provider.inputLimit ?? config.limits.context)) continue;
         const result = await attempt({ workload, attribution, config, provider, test, system, payload, inputEstimate: estimate, output, logicalId, schema,
-          attemptNumber: used + 1, reason, previousId, authorize, sent: () => { used++; if (id !== primaryId) backupUsed++; } }, validate);
+          attemptNumber: used + 1, reason, previousId, authorize, attemptCap: limits?.attemptCap, sent: () => { used++; if (id !== primaryId) backupUsed++; } }, validate);
         if (!test && config.mode === 'AUTO' && config.servingId !== id) {
           const updated = await AiSettings.updateOne({ _id: workload, activeId: primaryId, mode: 'AUTO', servingId: config.servingId ?? null }, { $set: { servingId: id } });
           if (updated.matchedCount && id !== (config.servingId ?? primaryId)) {
@@ -227,10 +230,10 @@ function grammarSchema(value: Record<string, unknown>): Record<string, unknown> 
 interface Attempt {
   workload: Workload; attribution: Attribution; config: WorkloadSettings; provider: Config; test: boolean;
   system: string; payload: string; inputEstimate: number; output: number; logicalId: string; attemptNumber: number;
-  schema?: Record<string, unknown>; reason?: string; previousId?: string; authorize?: () => Promise<void>; sent: () => void;
+  schema?: Record<string, unknown>; reason?: string; previousId?: string; authorize?: () => Promise<void>; attemptCap?: number; sent: () => void;
 }
 async function attempt<T>(a: Attempt, validate: (value: unknown) => T) {
-  const { workload, attribution, config, provider, test, system, payload, inputEstimate, output, logicalId, attemptNumber, reason, previousId, authorize, sent, schema } = a;
+  const { workload, attribution, config, provider, test, system, payload, inputEstimate, output, logicalId, attemptNumber, reason, previousId, authorize, sent, schema, attemptCap } = a;
   const name = providerName(provider);
   const id = String(provider._id);
   const family = providerFamily(provider);
@@ -277,7 +280,7 @@ async function attempt<T>(a: Attempt, validate: (value: unknown) => T) {
     counters = await reserve([
       ...(test ? [] : [
         { prefix: `actor:${workload}:${attribution.userId}`, window: minuteMs, requests: limits.minute },
-        { prefix: `attempt:${workload}:${attribution.userId}`, window: dayMs, requests: workload === 'STUDENT_MENTOR' ? limits.daily * 3 : limits.daily },
+        { prefix: `attempt:${workload}:${attribution.userId}`, window: dayMs, requests: workload === 'STUDENT_MENTOR' ? (attemptCap ?? limits.daily * 3) : limits.daily },
         { prefix: `work:${workload}`, window: minuteMs, requests: limits.requestsMinute, tokens: limits.tokensMinute },
         { prefix: `work:${workload}`, window: dayMs, requests: limits.requestsDay, tokens: limits.tokensDay },
       ]),
