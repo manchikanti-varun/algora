@@ -9,7 +9,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
 import { errorMessage } from '@/lib/api';
 import { useAuth, type Role, type SessionUser } from '@/lib/auth';
-import { loginHref, homeOf, type Portal } from '@/lib/nav';
+import { loginHref, homeOf, portalOf, type Portal, type StaffArea } from '@/lib/nav';
 import { ButtonLink, cx, EmptyState, Menu, PageSkeleton, useToast, type MenuItem, LinkIcon } from './ui';
 import { themeMenuItems, useTheme } from './ThemePicker';
 import { BrandMark } from './BrandMark';
@@ -31,23 +31,24 @@ export interface NavSection { section: string; items: NavItem[] }
  * Signed out: go to the portal's sign-in with the current internal path in `next`, so the user lands back here.
  * Signed in to the other portal: stay put and explain, with a link to the user's own home (no silent bounce).
  */
-function useGuard(allow: Role[], portal: Portal) {
+function useGuard(portal: Portal) {
   const { user, loading, expired, signedOut } = useAuth();
   const router = useRouter();
-  const ok = !!user && allow.includes(user.role);
+  // The URL prefix must match the role: /student for students, /trainer for trainers and /admin for the Super Admin.
+  const ok = !!user && portalOf(user.role) === portal;
   useEffect(() => {
     if (loading || user) return;
     router.replace(loginHref(portal, signedOut ? null : `${window.location.pathname}${window.location.search}`, expired));
   }, [loading, user, expired, signedOut, portal, router]);
   return { ok, wrongPortal: !!user && !ok, user };
 }
-function WrongPortal({ role }: { role: Role }) {
-  const area = role === 'STUDENT' ? 'the student area' : 'the management area';
+export function WrongPortal({ role }: { role: Role }) {
+  const area = role === 'STUDENT' ? 'the student area' : role === 'TRAINER' ? 'the trainer area' : 'the admin area';
   return (
     <main className="grid min-h-screen place-items-center bg-canvas p-6">
       <div className="max-w-md text-center">
         <h1 className="text-xl font-semibold text-fg">This page is not available for your account</h1>
-        <p className="mt-2 text-sm text-fg-muted">You are signed in for {area}. This page belongs to the other area.</p>
+        <p className="mt-2 text-sm text-fg-muted">You are signed in for {area}. This page belongs to a different area.</p>
         <div className="mt-5"><ButtonLink href={homeOf(role)}>Go to my {role === 'STUDENT' ? 'dashboard' : 'overview'}</ButtonLink></div>
       </div>
     </main>
@@ -78,8 +79,10 @@ function AccountMenu({ user, extra = [], onSignOut }: { user: SessionUser; extra
 
 // ---------------------------------------------------------------------------------------------------------------- manage
 const COLLAPSE_KEY = 'algora.sidebarCollapsed';
-export function ManageShell({ nav, children }: { nav: NavSection[]; children: ReactNode }) {
-  const { ok, wrongPortal } = useGuard(['SUPER_ADMIN', 'TRAINER'], 'manage');
+export function StaffShell({ area, children }: { area: StaffArea; children: ReactNode }) {
+  const { ok, wrongPortal } = useGuard(area);
+  const base = `/${area}`;
+  const nav = staffNav(base);
   const { user, logout } = useAuth();
   const path = usePathname();
   const router = useRouter();
@@ -109,20 +112,20 @@ export function ManageShell({ nav, children }: { nav: NavSection[]; children: Re
   const toast = useToast();
   if (wrongPortal && user) return <WrongPortal role={user.role} />;
   if (!ok || !user) return <div className="mx-auto max-w-6xl p-8"><PageSkeleton /></div>;
-  const home = '/manage/dashboard';
+  const home = `${base}/dashboard`;
   const sections = nav.map((s) => ({ ...s, items: s.items.filter((i) => !i.roles || i.roles.includes(user.role)) })).filter((s) => s.items.length);
   const items = sections.flatMap((s) => s.items);
   const current = items.find((i) => isActive(path, i, home));
   // A route that exists in the navigation for another role only (for example a trainer typing an admin URL).
   const forbidden = nav.flatMap((s) => s.items).find((i) => i.roles && !i.roles.includes(user.role) && isActive(path, i, home));
   const actions = [
-    ...(user.canManageCourses ? [{ href: '/manage/courses/new', label: 'Create course' }] : []),
-    { href: '/manage/batches/new', label: 'Create batch' },
+    ...(user.canManageCourses ? [{ href: `${base}/courses/new`, label: 'Create course' }] : []),
+    { href: `${base}/batches/new`, label: 'Create batch' },
   ];
   const signOut = async () => {
     try {
       await logout();
-      router.replace('/trainer/login');
+      router.replace(`${base}/login`);
     } catch (error) {
       toast.error(errorMessage(error));
     }
@@ -205,7 +208,7 @@ export const STUDENT_NAV: NavItem[] = [
   { href: '/student/attendance', label: 'Attendance', icon: CalendarCheck2 },
 ];
 export function StudentShell({ children, aside }: { children: ReactNode; aside?: ReactNode }) {
-  const { ok, wrongPortal } = useGuard(['STUDENT'], 'student');
+  const { ok, wrongPortal } = useGuard('student');
   const { user, logout } = useAuth();
   const path = usePathname();
   const router = useRouter();
@@ -217,7 +220,7 @@ export function StudentShell({ children, aside }: { children: ReactNode; aside?:
   const signOut = async () => {
     try {
       await logout();
-      router.replace('/login');
+      router.replace('/student/login');
     } catch (error) {
       toast.error(errorMessage(error));
     }
@@ -267,34 +270,35 @@ export function StudentShell({ children, aside }: { children: ReactNode; aside?:
 }
 
 // ---------------------------------------------------------------------------------------------------------------- management navigation
-export const MANAGE_NAV: NavSection[] = [
+/** Sidebar for a management area. `base` is "/trainer" or "/admin"; items marked `roles` are for the Super Admin only. */
+export const staffNav = (base: string): NavSection[] => [
   { section: 'Workspace', items: [
-    { href: '/manage/dashboard', label: 'Overview', icon: LayoutDashboard },
+    { href: `${base}/dashboard`, label: 'Overview', icon: LayoutDashboard },
     // A batch is the hub for its students, courses, chapter access, feedback, attendance and analytics.
-    { href: '/manage/batches', label: 'Batches', icon: UsersRound },
+    { href: `${base}/batches`, label: 'Batches', icon: UsersRound },
     // Global find for a student across batches.
-    { href: '/manage/students', label: 'Students', icon: GraduationCap },
-    { href: '/manage/attendance', label: 'Attendance', icon: ClipboardCheck },
+    { href: `${base}/students`, label: 'Students', icon: GraduationCap },
+    { href: `${base}/attendance`, label: 'Attendance', icon: ClipboardCheck },
   ] },
   { section: 'Content', items: [
-    { href: '/manage/courses', label: 'Courses', icon: BookOpen },
-    { href: '/manage/problem-library', label: 'Problem Library', icon: LibraryBig },
-    { href: '/manage/ai-preparation', label: 'AI Preparation', icon: Sparkles },
+    { href: `${base}/courses`, label: 'Courses', icon: BookOpen },
+    { href: `${base}/problem-library`, label: 'Problem Library', icon: LibraryBig },
+    { href: `${base}/ai-preparation`, label: 'AI Preparation', icon: Sparkles },
   ] },
   { section: 'Insights', items: [
     // Prefetch is disabled for the sidebar: many RSC prefetches at load cost more than they save.
-    { href: '/manage/analytics', label: 'Analytics & Reports', icon: ChartNoAxesCombined, match: ['/manage/reports'] },
-    { href: '/manage/leaderboards', label: 'Leaderboards', icon: Trophy },
+    { href: `${base}/analytics`, label: 'Analytics & Reports', icon: ChartNoAxesCombined, match: [`${base}/reports`] },
+    { href: `${base}/leaderboards`, label: 'Leaderboards', icon: Trophy },
   ] },
   { section: 'People & access', items: [
-    { href: '/manage/requests', label: 'Requests', icon: Inbox },
-    { href: '/manage/trainers', label: 'Trainers', icon: UserRoundCog, roles: ['SUPER_ADMIN'] },
-    { href: '/manage/colleges', label: 'Colleges', icon: School, roles: ['SUPER_ADMIN'] },
+    { href: `${base}/requests`, label: 'Requests', icon: Inbox },
+    { href: `${base}/trainers`, label: 'Trainers', icon: UserRoundCog, roles: ['SUPER_ADMIN'] },
+    { href: `${base}/colleges`, label: 'Colleges', icon: School, roles: ['SUPER_ADMIN'] },
   ] },
   { section: 'System', items: [
-    { href: '/manage/integration', label: 'LeetCode & Integrations', icon: Activity, roles: ['SUPER_ADMIN'] },
-    { href: '/manage/settings', label: 'Scoring', icon: SlidersHorizontal, roles: ['SUPER_ADMIN'] },
-    { href: '/manage/ai-management', label: 'AI Management', icon: SlidersHorizontal, roles: ['SUPER_ADMIN'] },
-    { href: '/manage/audit', label: 'Audit Logs', icon: History, roles: ['SUPER_ADMIN'] },
+    { href: `${base}/integration`, label: 'LeetCode & Integrations', icon: Activity, roles: ['SUPER_ADMIN'] },
+    { href: `${base}/settings`, label: 'Scoring', icon: SlidersHorizontal, roles: ['SUPER_ADMIN'] },
+    { href: `${base}/ai-management`, label: 'AI Management', icon: SlidersHorizontal, roles: ['SUPER_ADMIN'] },
+    { href: `${base}/audit`, label: 'Audit Logs', icon: History, roles: ['SUPER_ADMIN'] },
   ] },
 ];

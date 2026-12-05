@@ -5,6 +5,7 @@ import { SlidersHorizontal } from 'lucide-react';
 import { Button, ButtonLink, type Column, DataTable, DifficultyBadge, EmptyState, ErrorState, FilterChips, InlineSelect, Input, Notice, Pagination, Popover, SearchInput, Select, TableSkeleton, Textarea } from '@/components/ui';
 import { useApi, useDebounced } from '@/hooks/useApi';
 import { api, errorMessage, qs } from '@/lib/api';
+import { useStaffBase } from '@/hooks/useStaffBase';
 
 export type CatalogEntry = {
   _id: string;
@@ -27,6 +28,7 @@ export function CatalogBrowser({ assigned = [], selected, onSelect, onAdd, prepa
   onSelect?: (entries: CatalogEntry[]) => void;
   onAdd?: (entries: CatalogEntry[]) => Promise<boolean>;
 }) {
+  const staffBase = useStaffBase();
   const rootRef = useRef<HTMLDivElement>(null);
   const [query, setQuery] = useState('');
   const [difficulty, setDifficulty] = useState('');
@@ -79,7 +81,7 @@ export function CatalogBrowser({ assigned = [], selected, onSelect, onAdd, prepa
     { key: 'topics', header: 'Topics', optional: true, cell: (entry) => <span className="block max-w-xs truncate text-fg-muted">{entry.topics.join(', ') || '—'}</span> },
     { key: 'a', header: 'Availability', optional: true, cell: (entry) => entry.isPremium === undefined ? 'Unknown' : entry.isPremium ? 'Premium' : 'Free' },
     ...(preparation ? [{ key: 'prep', header: 'Preparation', cell: (entry: CatalogEntry) => <ButtonLink size="sm" variant="ghost"
-      href={`/manage/ai-preparation?library=${entry._id}`}>AI Preparation</ButtonLink> }] : []),
+      href={`${staffBase}/ai-preparation?library=${entry._id}`}>AI Preparation</ButtonLink> }] : []),
   ];
   return <div ref={rootRef}>
     <DataTable rows={visible} rowKey={(entry) => entry._id} columns={columns} caption="Problem library"

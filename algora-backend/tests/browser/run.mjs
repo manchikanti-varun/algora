@@ -86,9 +86,9 @@ try {
   const admin = await persona(browser, ADMIN);
 
   await step('Super Admin first login lands on management dashboard', async () => {
-    await admin.page.goto(`${FE}/trainer/login`);
+    await admin.page.goto(`${FE}/admin/login`);
     await admin.page.getByRole('button', { name: 'Mock Google sign-in' }).click();
-    await admin.page.waitForURL('**/manage/dashboard');
+    await admin.page.waitForURL('**/admin/dashboard');
     await admin.page.getByRole('heading', { name: 'Overview', level: 1 }).waitFor();
     await admin.page.getByText('Welcome, Ada', { exact: false }).waitFor();
     await admin.page.getByText('Progress updates are off, so progress will not change').waitFor(); // integration issue on the Overview
@@ -102,9 +102,9 @@ try {
   });
   await step('Super Admin subsequent login in a fresh browser', async () => {
     const again = await persona(browser, ADMIN);
-    await again.page.goto(`${FE}/trainer/login`);
+    await again.page.goto(`${FE}/admin/login`);
     await again.page.getByRole('button', { name: 'Mock Google sign-in' }).click();
-    await again.page.waitForURL('**/manage/dashboard');
+    await again.page.waitForURL('**/admin/dashboard');
     await again.ctx.close();
   });
   await step('CSRF: same-origin POST without token is rejected (403); with token from /auth/me it works', async () => {
@@ -125,20 +125,20 @@ try {
     await trainer.page.getByLabel('Note for the Super Admin (optional)').fill('Java bootcamp trainer');
     await trainer.page.getByRole('button', { name: 'Request access' }).click();
     await trainer.page.getByText('Access request pending').waitFor();
-    await trainer.page.goto(`${FE}/manage/dashboard`);
+    await trainer.page.goto(`${FE}/trainer/dashboard`);
     await trainer.page.waitForURL('**/trainer/login**'); // no session, guarded
   });
   await step('Usability: the Super Admin sees the pending approval on the Overview and reaches it in one click', async () => {
     const p = admin.page;
-    await p.goto(`${FE}/manage/dashboard`);
+    await p.goto(`${FE}/admin/dashboard`);
     const row = p.getByRole('listitem').filter({ hasText: 'Trainer requests are waiting for approval' });
     await row.waitFor();
     await row.getByRole('link', { name: 'Review' }).click();
-    await p.waitForURL('**/manage/trainers');
+    await p.waitForURL('**/admin/trainers');
     await p.getByRole('tab', { name: /Access requests/ }).waitFor();
   });
   await step('Super Admin approves the trainer in the UI', async () => {
-    await admin.page.goto(`${FE}/manage/trainers`);
+    await admin.page.goto(`${FE}/admin/trainers`);
     await admin.page.getByText('Rahul Sharma').waitFor();
     await admin.page.getByRole('row', { name: /Rahul Sharma/ }).getByRole('button', { name: 'Approve' }).click();
     await confirmDialog(admin.page, 'Approve');
@@ -150,22 +150,22 @@ try {
   await step('Approved trainer signs in; admin-only navigation and APIs are hidden/forbidden', async () => {
     await trainer.page.goto(`${FE}/trainer/login`);
     await trainer.page.getByRole('button', { name: 'Mock Google sign-in' }).click();
-    await trainer.page.waitForURL('**/manage/dashboard');
+    await trainer.page.waitForURL('**/trainer/dashboard');
     assert(!(await trainer.page.getByRole('link', { name: 'Trainers' }).count()), 'Trainers link visible to trainer');
     assert(!(await trainer.page.getByRole('link', { name: 'Audit Logs' }).count()), 'Audit link visible to trainer');
     assert(!(await trainer.page.getByRole('link', { name: 'Integrations' }).count()), 'Integrations link visible to trainer');
     await trainer.page.getByText('Progress updates are off').waitFor({ state: 'detached', timeout: 2000 }).catch(() => {});
     assert(!(await trainer.page.getByText('System health').count()), 'system health shown to a trainer');
-    await trainer.page.goto(`${FE}/manage/audit`);
+    await trainer.page.goto(`${FE}/trainer/audit`);
     await trainer.page.getByText('This page is not available').waitFor();
   });
 
   await step('Admin builds a course in the UI: chapters, problems (slug preview, duplicate check), reorder, publish', async () => {
     const p = admin.page;
-    await p.goto(`${FE}/manage/courses/new`);
+    await p.goto(`${FE}/admin/courses/new`);
     await p.getByLabel('Title').fill('Java & DSA');
     await p.getByRole('button', { name: 'Create course' }).click();
-    await p.waitForURL(/\/manage\/courses\/[a-f0-9]{24}$/);
+    await p.waitForURL(/\/admin\/courses\/[a-f0-9]{24}$/);
     for (const t of ['Arrays', 'Strings']) {
       await p.getByRole('button', { name: 'Add chapter' }).first().click();
       await p.locator('dialog[open]').getByLabel('Title', { exact: true }).fill(t);
@@ -295,12 +295,12 @@ try {
 
   await step('Admin creates a batch with zero courses, assigns the course (chapters hidden), unlocks one chapter', async () => {
     const p = admin.page;
-    await p.goto(`${FE}/manage/batches/new`);
+    await p.goto(`${FE}/admin/batches/new`);
     await p.getByLabel('Name').fill('JNTU Bootcamp');
     await pickOption(p, 'College (optional)', 'JNTU', /JNTU Hyderabad/);
     await p.getByLabel('Status').selectOption('ACTIVE');
     await p.getByRole('button', { name: 'Create batch' }).click();
-    await p.waitForURL(/\/manage\/batches\/[a-f0-9]{24}$/);
+    await p.waitForURL(/\/admin\/batches\/[a-f0-9]{24}$/);
     await p.getByRole('link', { name: 'Assign a course' }).click();
     await pickOption(p, 'Course to assign', 'Java', /Java & DSA/);
     await p.getByRole('button', { name: 'Assign', exact: true }).click();
@@ -334,7 +334,8 @@ try {
   });
 
   await step('Trainer cannot open a batch they are not assigned to (404, no data)', async () => {
-    const url = admin.page.url().replace(/\/visibility.*$/, '');
+    // The same batch, opened through the trainer's own URL prefix.
+    const url = admin.page.url().replace(/\/visibility.*$/, '').replace('/admin/', '/trainer/');
     await trainer.page.goto(url);
     await trainer.page.getByRole('alert').filter({ hasText: 'Batch not found' }).waitFor();
   });
@@ -358,7 +359,7 @@ try {
   const student = await persona(browser, STUDENT);
   await step('Student registration without claim code is refused for the reserved roll number', async () => {
     const p = student.page;
-    await p.goto(`${FE}/login`);
+    await p.goto(`${FE}/student/login`);
     await p.getByRole('button', { name: 'Mock Google sign-in' }).click();
     await p.getByText('Signed in as', { exact: false }).waitFor();
     for (const [l, v] of [['First name', 'Asha'], ['Last name', 'Rao'], ['Roll number', 'AB12CD34EF'], ['Mobile number', '9876543210'], ['LeetCode username', 'asha_rao']]) await p.getByLabel(l, { exact: true }).fill(v);
@@ -514,8 +515,8 @@ try {
     await p.waitForURL('**/student/leaderboard');
     await p.setViewportSize({ width: 1360, height: 900 });
   });
-  await step('Role-based routing: student opening /manage sees a clear state with a way back to the student portal', async () => {
-    await student.page.goto(`${FE}/manage/dashboard`);
+  await step('Role-based routing: student opening a trainer URL sees a clear state with a way back to the student portal', async () => {
+    await student.page.goto(`${FE}/trainer/dashboard`);
     await student.page.getByRole('heading', { name: /not available for your account/ }).waitFor();
     await student.page.getByRole('link', { name: /Go to my dashboard/ }).click();
     await student.page.waitForURL('**/student/dashboard');
@@ -523,7 +524,7 @@ try {
   await step('Duplicate roll number is rejected for a second Google account', async () => {
     const other = await persona(browser, tok('sub-other', 'other@x.com', 'Other Person'));
     const p = other.page;
-    await p.goto(`${FE}/login`);
+    await p.goto(`${FE}/student/login`);
     await p.getByRole('button', { name: 'Mock Google sign-in' }).click();
     await admin.page.evaluate(async () => {
       const csrfToken = (await (await fetch('/api/v1/auth/me')).json()).csrfToken;
@@ -538,7 +539,7 @@ try {
   });
   await step('Analytics & Reports: inspect a student before export; legacy /manage/reports redirects', async () => {
     const p = admin.page;
-    await p.goto(`${FE}/manage/analytics`);
+    await p.goto(`${FE}/admin/analytics`);
     await p.getByRole('heading', { name: 'Analytics & Reports', level: 1 }).waitFor();
     await p.getByText('LeetCode connection').first().waitFor();
     await p.getByRole('tab', { name: 'Students' }).click();
@@ -560,16 +561,16 @@ try {
     assert(csv.startsWith('Roll number,Name') && csv.includes('AB12CD34EF'), csv.slice(0, 200));
     assert(!csv.includes('Other Person'), 'selected-student export included another student');
     await shot(p, '09-analytics');
-    await p.goto(`${FE}/manage/reports`);
-    await p.waitForURL('**/manage/analytics');
+    await p.goto(`${FE}/admin/reports`);
+    await p.waitForURL('**/admin/analytics');
     await p.getByRole('heading', { name: 'Analytics & Reports', level: 1 }).waitFor();
     // Leaderboard selectors show the real batch name, never a college name or a raw id.
-    await p.goto(`${FE}/manage/leaderboards`);
+    await p.goto(`${FE}/admin/leaderboards`);
     await p.getByRole('combobox', { name: 'Batch' }).waitFor();
     const list = await (await p.request.get(`${FE}/api/v1/batches`)).json();
     const batchId = list.items.find((b) => b.name === 'JNTU Bootcamp')?._id;
     assert(batchId, 'batch missing from the list response');
-    await p.goto(`${FE}/manage/leaderboards?batchId=${batchId}`);
+    await p.goto(`${FE}/admin/leaderboards?batchId=${batchId}`);
     const field = p.getByRole('combobox', { name: 'Batch' });
     await field.waitFor();
     // The selected batch is resolved by id, not from the first page of options.
@@ -577,17 +578,17 @@ try {
     const label = await field.inputValue();
     assert(label === 'JNTU Bootcamp', `batch selector label=${label}`);
     assert(!/^[a-f0-9]{24}$/.test(label) && !label.includes('JNTU Hyderabad'), `selector shows the wrong entity: ${label}`);
-    await p.goto(`${FE}/manage/integration`);
+    await p.goto(`${FE}/admin/integration`);
     await p.getByText('Automatic verification is disabled').waitFor();
     await p.getByText('Activation is configured on the server', { exact: false }).first().waitFor({ timeout: 5000 }).catch(() => {});
-    await p.goto(`${FE}/manage/audit`);
+    await p.goto(`${FE}/admin/audit`);
     await p.getByText('Trainer request approved').first().waitFor(); // readable action
     await p.getByText('trainer_request.approve').first().waitFor(); // original code still available
   });
   await step('Usability: a trainer locates the batch, enrolls a student and manages chapter access from the batch workspace', async () => {
     const p = admin.page;
     // assign the trainer to the batch (Super Admin, batch settings)
-    await p.goto(`${FE}/manage/batches`);
+    await p.goto(`${FE}/admin/batches`);
     await p.getByRole('link', { name: 'JNTU Bootcamp' }).click();
     await p.getByRole('navigation', { name: 'Batch sections' }).getByRole('link', { name: 'Settings' }).click();
     await pickOption(p, 'Trainer to assign', 'Rahul', /Rahul Sharma/);
@@ -596,7 +597,7 @@ try {
     const t = trainer.page;
     let clicks = 0;
     const click = async (locator) => { clicks++; await locator.click(); };
-    await t.goto(`${FE}/manage/dashboard`);
+    await t.goto(`${FE}/trainer/dashboard`);
     await click(t.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Batches' }));
     await click(t.getByRole('link', { name: 'JNTU Bootcamp' }));
     await click(t.getByRole('navigation', { name: 'Batch sections' }).getByRole('link', { name: 'Students' }));
@@ -631,7 +632,7 @@ try {
     await p.getByRole('img', { name: 'Attendance QR code for roll number AB12CD34EF' }).waitFor();
 
     const t = trainer.page;
-    await t.goto(`${FE}/manage/requests`);
+    await t.goto(`${FE}/trainer/requests`);
     await t.getByRole('row', { name: /Asha Rao/ }).getByRole('button', { name: 'Approve' }).click();
     await confirmDialog(t, 'Approve');
     await t.getByText('Request approved', { exact: true }).waitFor();
@@ -647,7 +648,7 @@ try {
   await step('Production CSS resolves semantic surfaces, focus, borders and primary actions across roles and widths', async () => {
     const pages = [student.page, trainer.page, admin.page];
     for (const [index, page] of pages.entries()) {
-      await page.goto(`${FE}/${index === 0 ? 'student' : 'manage'}/dashboard`);
+      await page.goto(`${FE}/${['student', 'trainer', 'admin'][index]}/dashboard`);
       const button = page.getByRole('link', { name: index === 0 ? 'Continue learning' : 'New batch', exact: true }).first();
       await button.waitFor();
       for (const theme of ['light', 'dark']) {
@@ -694,8 +695,8 @@ try {
     const context = courses[0];
     const cases = [
       [student.page, ['/student/courses', `/student/courses/${context.batchCourseId}`, `/student/chapters/${context.chapters[0]._id}?batchCourseId=${context.batchCourseId}`, '/student/leaderboard', '/student/profile']],
-      [trainer.page, ['/manage/batches', '/manage/courses', '/manage/problem-library', '/manage/students', '/manage/requests', '/manage/analytics', '/manage/leaderboards', '/manage/reports']],
-      [admin.page, ['/manage/trainers', '/manage/colleges', '/manage/settings', '/manage/integration', '/manage/audit', '/manage/batches/new']],
+      [trainer.page, ['/trainer/batches', '/trainer/courses', '/trainer/problem-library', '/trainer/students', '/trainer/requests', '/trainer/analytics', '/trainer/leaderboards', '/trainer/reports']],
+      [admin.page, ['/admin/trainers', '/admin/colleges', '/admin/settings', '/admin/integration', '/admin/audit', '/admin/batches/new']],
     ];
     for (const [page, paths] of cases) {
       for (const [theme, width] of [['light', 1440], ['dark', 375]]) {
@@ -724,7 +725,7 @@ try {
     let chapterAccessUrl;
     await step('AI Management configures two independent workloads through the production UI', async () => {
       const p = admin.page;
-      await p.goto(`${FE}/manage/ai-management`);
+      await p.goto(`${FE}/admin/ai-management`);
       await p.getByRole('heading', { name: 'AI Management', level: 1 }).waitFor();
       await shot(p, '17-ai-management-overview');
       for (const [view, config, limits] of [['Student AI', 'Student Key 1', 'Student settings'], ['Staff AI', 'Staff Key 1', 'Staff settings']]) {
@@ -755,7 +756,7 @@ try {
       });
       assert(catalogStatus === 201, `catalog setup returned ${catalogStatus}`);
       const batchId = await p.evaluate(async () => (await (await fetch('/api/v1/batches?q=JNTU')).json()).items.find((batch) => batch.name === 'JNTU Bootcamp')._id);
-      chapterAccessUrl = `${FE}/manage/batches/${batchId}/visibility`;
+      chapterAccessUrl = `${FE}/admin/batches/${batchId}/visibility`;
       await p.goto(chapterAccessUrl);
       const ai = p.getByRole('switch', { name: 'Ask AI for Arrays', exact: true });
       await ai.waitFor();
@@ -766,7 +767,7 @@ try {
     });
     await step('Super Admin tests a second provider, switches Student primary and saves an automatic routing policy', async () => {
       const p = admin.page;
-      await p.goto(`${FE}/manage/ai-management`);
+      await p.goto(`${FE}/admin/ai-management`);
       await p.getByRole('tab', { name: 'Student AI', exact: true }).click();
       await p.getByRole('button', { name: 'Add configuration' }).click();
       await p.getByLabel('Groq API key', { exact: true }).fill(`fixture_key_${'o'.repeat(22)}`);
@@ -788,7 +789,7 @@ try {
     });
     await step('Staff prepares a problem, reviews and publishes a separate student hint', async () => {
       const p = admin.page;
-      await p.goto(`${FE}/manage/ai-preparation`);
+      await p.goto(`${FE}/admin/ai-preparation`);
       await shot(p, '18-ai-preparation');
       await p.getByLabel('Course', { exact: true }).selectOption({ label: 'Java & DSA' });
       await p.getByLabel('Chapter', { exact: true }).selectOption({ label: 'Arrays' });
@@ -813,7 +814,7 @@ try {
       await p.getByRole('checkbox', { name: /sent to configured AI providers/ }).check();
       await p.getByRole('button', { name: 'Ask a follow-up', exact: true }).last().click();
       await p.getByText('Use two distinct indices and derive the number of candidate pairs.').waitFor();
-      await trainer.page.goto(`${FE}/manage/ai-preparation`);
+      await trainer.page.goto(`${FE}/trainer/ai-preparation`);
       await trainer.page.getByLabel('Course', { exact: true }).selectOption({ label: 'Java & DSA' });
       await trainer.page.getByLabel('Chapter', { exact: true }).selectOption({ label: 'Strings' });
       await trainer.page.getByText('Valid Anagram', { exact: false }).first().waitFor();
@@ -895,22 +896,67 @@ try {
 
   await step('Trainer signs out and back in after a management mutation', async () => {
     const p = trainer.page;
-    await p.goto(`${FE}/manage/dashboard`);
+    await p.goto(`${FE}/trainer/dashboard`);
     await p.getByRole('heading', { name: 'Overview' }).waitFor();
     await signOut(p);
     await p.waitForURL('**/trainer/login');
     await p.getByRole('button', { name: 'Mock Google sign-in' }).click();
-    await p.waitForURL('**/manage/dashboard');
+    await p.waitForURL('**/trainer/dashboard');
     assert(await p.evaluate(async () => (await (await fetch('/api/v1/auth/me')).json()).user?.role) === 'TRAINER', 'trainer session did not rehydrate');
+  });
+  await step('Role URLs: protected deep links return after sign-in, old URLs redirect, other roles are kept out', async () => {
+    const enter = async (token, start, loginPattern, expectedAfter) => {
+      const who = await persona(browser, token);
+      try {
+        await who.page.goto(`${FE}${start}`);
+        await who.page.waitForURL(loginPattern);
+        await who.page.getByRole('button', { name: 'Mock Google sign-in' }).click();
+        await who.page.waitForURL(expectedAfter);
+      } finally { await who.ctx.close(); }
+    };
+    // Signed out: each role's protected deep link goes to that role's sign-in and returns, keeping the query.
+    await enter(STUDENT, '/student/courses?x=1', /\/student\/login\?next=%2Fstudent%2Fcourses%3Fx%3D1$/, '**/student/courses?x=1');
+    await enter(TRAINER, '/trainer/batches?x=1', /\/trainer\/login\?next=%2Ftrainer%2Fbatches%3Fx%3D1$/, '**/trainer/batches?x=1');
+    await enter(ADMIN, '/admin/audit?x=1', /\/admin\/login\?next=%2Fadmin%2Faudit%3Fx%3D1$/, '**/admin/audit?x=1');
+    // Old URLs: /login moves to /student/login with its query. /manage/* picks the sign-in by page and the prefix by role.
+    await enter(STUDENT, '/login?next=%2Fstudent%2Fleaderboard', /\/student\/login\?next=%2Fstudent%2Fleaderboard$/, '**/student/leaderboard');
+    await enter(TRAINER, '/manage/batches?x=1', /\/trainer\/login\?next=%2Fmanage%2Fbatches%3Fx%3D1$/, '**/trainer/batches?x=1');
+    await enter(ADMIN, '/manage/audit', /\/admin\/login\?next=%2Fmanage%2Faudit$/, '**/admin/audit');
+    // Return URLs are validated: external, other-role and sign-in destinations fall back to the role's home.
+    await enter(TRAINER, '/trainer/login?next=%2F%2Fevil.com', /\/trainer\/login/, '**/trainer/dashboard');
+    await enter(TRAINER, '/trainer/login?next=%2Fadmin%2Faudit', /\/trainer\/login/, '**/trainer/dashboard');
+    // A role that signs in on another role's page is sent to its own home.
+    await enter(STUDENT, '/admin/login', /\/admin\/login/, '**/student/dashboard');
+    // Signed in: old URLs resolve to the role's own prefix, aliases keep working, unknown areas are 404.
+    await trainer.page.goto(`${FE}/manage/batches?x=1`);
+    await trainer.page.waitForURL('**/trainer/batches?x=1');
+    await admin.page.goto(`${FE}/manage/integrations`);
+    await admin.page.waitForURL('**/admin/integration');
+    await trainer.page.goto(`${FE}/foo/dashboard`);
+    await trainer.page.getByRole('heading', { name: 'Page not found' }).waitFor();
+    // Cross-role: the page says it is unavailable, and the API refuses the data regardless of the URL.
+    await trainer.page.goto(`${FE}/admin/dashboard`);
+    await trainer.page.getByRole('heading', { name: /not available for your account/ }).waitFor();
+    await trainer.page.goto(`${FE}/trainer/audit`);
+    await trainer.page.getByText('This page is not available').waitFor();
+    for (const api of ['/api/v1/trainers', '/api/v1/trainer-requests', '/api/v1/audit-logs', '/api/v1/ai/management/providers']) {
+      const status = await trainer.page.evaluate(async (url) => (await fetch(url)).status, api);
+      assert(status === 403, `trainer ${api} returned ${status}`);
+    }
+    await student.page.goto(`${FE}/trainer/dashboard`);
+    await student.page.getByRole('heading', { name: /not available for your account/ }).waitFor();
+    await student.page.goto(`${FE}/manage/dashboard`);
+    await student.page.getByRole('heading', { name: /not available for your account/ }).waitFor();
+    assert(await student.page.evaluate(async () => (await fetch('/api/v1/batches')).status) === 403, 'student can list batches');
   });
   await step('Suspending the trainer invalidates their session: next navigation signs them out', async () => {
     const p = admin.page;
-    await p.goto(`${FE}/manage/trainers`);
+    await p.goto(`${FE}/admin/trainers`);
     await p.getByRole('tab', { name: 'Trainers' }).click();
     await p.getByRole('row', { name: /Rahul Sharma/ }).getByRole('button', { name: 'Suspend' }).click();
     await confirmDialog(p, 'Suspend');
     await p.getByText('Trainer suspended').waitFor();
-    await trainer.page.goto(`${FE}/manage/batches`);
+    await trainer.page.goto(`${FE}/trainer/batches`);
     await trainer.page.waitForURL('**/trainer/login**');
     const r = await trainer.page.evaluate(async () => (await fetch('/api/v1/auth/me')).status);
     assert(r === 401, `me=${r}`);
@@ -919,7 +965,7 @@ try {
     const c = (await student.ctx.cookies()).find((x) => x.name === 'algora_session');
     await student.ctx.addCookies([{ ...c, value: c.value.slice(0, -3) + 'AAA' }]);
     await student.page.goto(`${FE}/student/dashboard`);
-    await student.page.waitForURL('**/login**');
+    await student.page.waitForURL('**/student/login**');
     await student.page.getByRole('button', { name: 'Mock Google sign-in' }).click();
     await student.page.waitForURL('**/student/dashboard');
     await student.page.goto(`${FE}/student/profile`);
@@ -927,22 +973,22 @@ try {
   });
   await step('Logout, repeat sign-in and account switch update other tabs', async () => {
     const p = admin.page;
-    await p.goto(`${FE}/manage/dashboard`);
+    await p.goto(`${FE}/admin/dashboard`);
     const tab = await admin.ctx.newPage();
     try {
-      await tab.goto(`${FE}/manage/dashboard`);
+      await tab.goto(`${FE}/admin/dashboard`);
       await tab.getByRole('heading', { name: 'Overview' }).waitFor();
       await signOut(p);
-      await p.waitForURL('**/trainer/login');
-      await tab.waitForURL('**/trainer/login**');
+      await p.waitForURL('**/admin/login');
+      await tab.waitForURL('**/admin/login**');
       assert((await p.evaluate(async () => (await fetch('/api/v1/auth/me')).status)) === 401, 'still signed in');
       await p.getByRole('button', { name: 'Mock Google sign-in' }).click();
-      await p.waitForURL('**/manage/dashboard');
-      await tab.waitForURL('**/manage/dashboard');
+      await p.waitForURL('**/admin/dashboard');
+      await tab.waitForURL('**/admin/dashboard');
       assert((await tab.evaluate(async () => Boolean((await (await fetch('/api/v1/auth/me')).json()).csrfToken))), 'other tab did not rehydrate');
       await signOut(p);
-      await p.waitForURL('**/trainer/login');
-      await tab.waitForURL('**/trainer/login**');
+      await p.waitForURL('**/admin/login');
+      await tab.waitForURL('**/admin/login**');
       await p.evaluate((credential) => { window.__idToken = credential; }, STUDENT);
       await p.getByRole('button', { name: 'Mock Google sign-in' }).click();
       await p.waitForURL('**/student/dashboard');
@@ -955,14 +1001,14 @@ try {
   await step('Mobile layout: management sidebar collapses behind a menu button', async () => {
     const m = await persona(browser, ADMIN);
     await m.page.setViewportSize({ width: 390, height: 844 });
-    await m.page.goto(`${FE}/trainer/login`);
+    await m.page.goto(`${FE}/admin/login`);
     await m.page.getByRole('button', { name: 'Mock Google sign-in' }).click();
-    await m.page.waitForURL('**/manage/dashboard');
+    await m.page.waitForURL('**/admin/dashboard');
     await m.page.getByRole('button', { name: 'Open navigation' }).click();
     await m.page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Batches', exact: true }).click();
-    await m.page.waitForURL('**/manage/batches');
+    await m.page.waitForURL('**/admin/batches');
     await shot(m.page, '10-mobile');
-    for (const path of ['/manage/dashboard', '/manage/batches', '/manage/students', '/manage/analytics', '/manage/integration', '/manage/audit', '/manage/problem-library']) {
+    for (const path of ['/admin/dashboard', '/admin/batches', '/admin/students', '/admin/analytics', '/admin/integration', '/admin/audit', '/admin/problem-library']) {
       await m.page.goto(`${FE}${path}`);
       await m.page.getByRole('heading', { level: 1 }).first().waitFor();
       await noOverflow(m.page, path);

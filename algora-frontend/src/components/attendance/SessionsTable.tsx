@@ -5,14 +5,16 @@ import { DataTable, Menu, StatusBadge, useDownload } from '@/components/ui';
 import type { Column } from '@/components/ui';
 import type { ReactNode } from 'react';
 import { attendancePct, fmtAttendanceDate, sessionLabel, type SessionSummary } from '@/lib/attendance';
+import { useStaffBase } from '@/hooks/useStaffBase';
 
 /** Shared session history table used by the Attendance module and the batch attendance tab. */
 export function SessionsTable({ sessions, showBatch = false, empty, sort, onSort, updating }: {
   sessions: SessionSummary[]; showBatch?: boolean; empty?: ReactNode; updating?: boolean; sort?: { key: 'date' | 'eligible' | 'present' | 'absent'; dir: 'asc' | 'desc' }; onSort?: (key: string) => void;
 }) {
+  const staffBase = useStaffBase();
   const dl = useDownload();
   const columns: Column<SessionSummary>[] = [
-    { key: 'date', header: 'Date', sortable: !!onSort, cell: (r) => <Link className="font-medium text-fg hover:text-accent-fg hover:underline" href={`/manage/attendance/sessions/${r._id}`}>{fmtAttendanceDate(r.attendanceDate)}</Link> },
+    { key: 'date', header: 'Date', sortable: !!onSort, cell: (r) => <Link className="font-medium text-fg hover:text-accent-fg hover:underline" href={`${staffBase}/attendance/sessions/${r._id}`}>{fmtAttendanceDate(r.attendanceDate)}</Link> },
     ...(showBatch ? [{ key: 'batch', header: 'Batch', cell: (r: SessionSummary) => r.batchName ?? '—' }] : []),
     { key: 'session', header: 'Session', cell: (r) => sessionLabel(r.sessionType) },
     { key: 'time', header: 'Time', cell: (r) => <span className="tabular-nums">{r.attendanceTime}</span> },
@@ -28,7 +30,7 @@ export function SessionsTable({ sessions, showBatch = false, empty, sort, onSort
         <div className="flex items-center justify-end gap-2">
           {(dl.isPending(`${r._id}:csv`) || dl.isPending(`${r._id}:xlsx`)) && dl.status}
           <Menu label={`Actions for ${fmtAttendanceDate(r.attendanceDate)} ${sessionLabel(r.sessionType)}`} icon={<MoreHorizontal size={16} aria-hidden />} items={[
-            { label: r.status === 'DRAFT' ? 'Continue draft' : 'View details', href: `/manage/attendance/sessions/${r._id}`, icon: <Eye size={15} aria-hidden /> },
+            { label: r.status === 'DRAFT' ? 'Continue draft' : 'View details', href: `${staffBase}/attendance/sessions/${r._id}`, icon: <Eye size={15} aria-hidden /> },
             { label: 'Export CSV', icon: <Download size={15} aria-hidden />, onSelect: () => dl.start(`${r._id}:csv`, `/attendance/export?type=session&sessionId=${r._id}&format=csv`) },
             { label: 'Export XLSX', icon: <Download size={15} aria-hidden />, onSelect: () => dl.start(`${r._id}:xlsx`, `/attendance/export?type=session&sessionId=${r._id}&format=xlsx`) },
           ]} />

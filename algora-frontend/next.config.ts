@@ -51,16 +51,23 @@ const nextConfig: NextConfig = {
     return [{ source: "/api/v1/:path*", destination: `${BACKEND_URL}/api/v1/:path*` }];
   },
   // Parent and alias paths resolve to a real page. These catch likely bookmarks, typed paths and removed pages.
+  // Query strings (for example ?next= and ?expired=) are passed through to the destination by Next.js.
   async redirects() {
     return [
+      // Role roots open the role's dashboard (the layout sends signed-out visitors to that role's sign-in).
       { source: "/student", destination: "/student/dashboard", permanent: false },
+      { source: "/trainer", destination: "/trainer/dashboard", permanent: false },
+      { source: "/admin", destination: "/admin/dashboard", permanent: false },
       { source: "/student/chapters", destination: "/student/courses", permanent: false },
       // The student Progress page was removed. Old bookmarks and links land on Home.
       { source: "/student/progress", destination: "/student/dashboard", permanent: false },
-      { source: "/manage", destination: "/manage/dashboard", permanent: false },
-      { source: "/trainer", destination: "/trainer/login", permanent: false },
-      { source: "/manage/integrations", destination: "/manage/integration", permanent: false },
-      { source: "/manage/batches/:id/chapter-access", destination: "/manage/batches/:id/visibility", permanent: false },
+      // The student sign-in used to live at /login.
+      { source: "/login", destination: "/student/login", permanent: false },
+      // Aliases inside the trainer and admin areas.
+      { source: "/:area(trainer|admin)/integrations", destination: "/:area/integration", permanent: false },
+      { source: "/:area(trainer|admin)/batches/:id/chapter-access", destination: "/:area/batches/:id/visibility", permanent: false },
+      // /manage/* (the former shared trainer and admin tree) depends on the signed-in role, so it is resolved in the browser
+      // by app/manage/[[...path]]/page.tsx, which sends the visitor to /trainer/* or /admin/*.
     ];
   },
   async headers() {

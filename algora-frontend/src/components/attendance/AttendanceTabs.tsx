@@ -1,15 +1,17 @@
 'use client';
 import { LinkTabs } from '@/components/ui';
+import { useStaffBase } from '@/hooks/useStaffBase';
 
 /** Contextual navigation shared by every attendance destination. */
 export function AttendanceTabs() {
+  const staffBase = useStaffBase();
   return (
     <LinkTabs label="Attendance sections" items={[
-      { href: '/manage/attendance', label: 'Overview', exact: true },
-      { href: '/manage/attendance/sessions', label: 'Sessions' },
-      { href: '/manage/attendance/register', label: 'Register' },
-      { href: '/manage/attendance/analytics', label: 'Analytics' },
-      { href: '/manage/attendance/students', label: 'Students' },
+      { href: `${staffBase}/attendance`, label: 'Overview', exact: true },
+      { href: `${staffBase}/attendance/sessions`, label: 'Sessions' },
+      { href: `${staffBase}/attendance/register`, label: 'Register' },
+      { href: `${staffBase}/attendance/analytics`, label: 'Analytics' },
+      { href: `${staffBase}/attendance/students`, label: 'Students' },
     ]} />
   );
 }

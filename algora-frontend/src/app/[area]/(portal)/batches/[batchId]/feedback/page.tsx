@@ -9,6 +9,7 @@ import { useApi } from '@/hooks/useApi';
 import { useUrlState } from '@/hooks/useUrlState';
 import { api, qs } from '@/lib/api';
 import { isAdmin, useAuth } from '@/lib/auth';
+import { useStaffBase } from '@/hooks/useStaffBase';
 interface Access { batchCourseId: string; course: { _id: string; title: string }; chapters: { chapterId: string; title: string; order: number; feedbackOpen: boolean }[] }
 interface Rating { average: number | null; count: number; didNotAttend?: number }
 interface Summary {
@@ -24,6 +25,7 @@ interface Summary {
 const ist = (d: string) => `${new Date(d).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true })} IST`;
 const avg = (r: Rating) => (r.average === null ? '—' : r.average.toFixed(2));
 export default function Page() {
+  const staffBase = useStaffBase();
   const { batch } = useBatch();
   usePageTitle(`Feedback · ${batch.name}`);
   const { user } = useAuth();
@@ -72,7 +74,7 @@ export default function Page() {
           ? <StatusBadge status={d.collection.open ? 'ACTIVE' : 'INACTIVE'} label={d.collection.open ? 'Collecting feedback' : 'Closed'} />
           : <Switch checked={d.collection.open} disabled={toggling} showLabel label="Collect feedback" onChange={(enabled) => setCollecting(enabled)} />)}
         <Updating active={toggling || sum.updating} label={toggling ? 'Saving…' : 'Updating…'} />
-        <Link href={`/manage/batches/${batch._id}/visibility`} className="text-[13px] text-accent-fg hover:underline">Chapter Access</Link>
+        <Link href={`${staffBase}/batches/${batch._id}/visibility`} className="text-[13px] text-accent-fg hover:underline">Chapter Access</Link>
       </div>
       {act.errorKey === 'toggle' && <ActionError state={act.state} />}
       {sum.error && <ErrorState message={sum.error} retry={sum.reload} />}

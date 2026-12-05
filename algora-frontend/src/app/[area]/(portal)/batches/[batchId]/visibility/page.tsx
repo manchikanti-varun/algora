@@ -5,6 +5,7 @@ import { useBatch } from '@/components/manage/BatchContext';
 import { useAction } from '@/hooks/useAction';
 import { useApi } from '@/hooks/useApi';
 import { api } from '@/lib/api';
+import { useStaffBase } from '@/hooks/useStaffBase';
 
 const availabilityLabels = {
   AVAILABLE: 'Available', CHAPTER_HIDDEN: 'Chapter hidden', CHAPTER_DISABLED: 'Ask AI disabled',
@@ -19,6 +20,7 @@ interface Access {
 }
 
 export default function Page() {
+  const staffBase = useStaffBase();
   const { batch } = useBatch();
   usePageTitle(`Chapter Access · ${batch.name}`);
   const a = useApi<{ items: Access[] }>(`/batches/${batch._id}/chapter-access`);
@@ -31,7 +33,7 @@ export default function Page() {
   const state = (key: string, on: string, off: string, value: boolean) => (busy(key) ? <span role="status">Saving…</span> : value ? on : off);
   if (a.error) return <ErrorState message={a.error} retry={a.reload} />;
   if (!a.data) return <TableSkeleton />;
-  if (!a.data.items.length) return <EmptyState title="No courses assigned" body="Assign a course first. Its chapters will appear here, all hidden." action={<ButtonLink href={`/manage/batches/${batch._id}/courses`}>Assign a course</ButtonLink>} />;
+  if (!a.data.items.length) return <EmptyState title="No courses assigned" body="Assign a course first. Its chapters will appear here, all hidden." action={<ButtonLink href={`${staffBase}/batches/${batch._id}/courses`}>Assign a course</ButtonLink>} />;
   return (
     <div className="space-y-4">
       <p className="text-sm text-fg-muted">Chapter access is set separately for each batch. Hidden chapters are invisible to students and do not count toward progress. Verified work is kept and counts again when you make the chapter visible.</p>
@@ -69,7 +71,7 @@ export default function Page() {
                   : <StatusBadge status={c.studentAiEnabled ? 'ACTIVE' : 'INACTIVE'} /> },
                 { key: 'feedback', header: 'Collect feedback', cell: (c) => editable
                   ? <div className="flex items-center gap-2"><Switch checked={c.feedbackOpen} disabled={busy(`fb-${c.chapterId}`)} showLabel label={`Collect feedback for ${c.title}`}
-                    onChange={(enabled) => void run(`fb-${c.chapterId}`, () => api(`/batches/${batch._id}/courses/${bc.course._id}/chapters/${c.chapterId}/feedback`, { method: 'PUT', body: { enabled } }), enabled ? 'Feedback collection opened' : 'Feedback collection closed')} /><span className="text-xs text-fg-muted">{state(`fb-${c.chapterId}`, 'Open', 'Off', c.feedbackOpen)}</span><Link className="text-xs text-accent-fg hover:underline" href={`/manage/batches/${batch._id}/feedback?chapter=${bc.course._id}:${c.chapterId}`}>Responses</Link></div>
+                    onChange={(enabled) => void run(`fb-${c.chapterId}`, () => api(`/batches/${batch._id}/courses/${bc.course._id}/chapters/${c.chapterId}/feedback`, { method: 'PUT', body: { enabled } }), enabled ? 'Feedback collection opened' : 'Feedback collection closed')} /><span className="text-xs text-fg-muted">{state(`fb-${c.chapterId}`, 'Open', 'Off', c.feedbackOpen)}</span><Link className="text-xs text-accent-fg hover:underline" href={`${staffBase}/batches/${batch._id}/feedback?chapter=${bc.course._id}:${c.chapterId}`}>Responses</Link></div>
                   : <StatusBadge status={c.feedbackOpen ? 'ACTIVE' : 'INACTIVE'} label={c.feedbackOpen ? 'Open' : 'Off'} /> },
                 { key: 'effective', header: 'Effective status', cell: (c) => <StatusBadge status={c.aiAvailability === 'AVAILABLE' ? 'ACTIVE' : c.aiAvailability === 'CHAPTER_DISABLED' ? 'INACTIVE' : 'WARNING'} label={availabilityLabels[c.aiAvailability]} /> },
               ]} />

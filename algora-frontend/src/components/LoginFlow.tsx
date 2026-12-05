@@ -4,7 +4,7 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { api, errorMessage } from '@/lib/api';
 import { useAuth, type SessionUser } from '@/lib/auth';
-import { homeOf, safeNext } from '@/lib/nav';
+import { homeOf, safeNext, type Portal } from '@/lib/nav';
 import { GoogleSignIn } from './GoogleSignIn';
 import { BrandMark } from './BrandMark';
 import { ThemePicker } from './ThemePicker';
@@ -19,9 +19,19 @@ type Step =
 
 interface AuthResponse { status: string; user?: SessionUser; csrfToken?: string; profile?: { email: string; name: string }; reason?: string; enrolledBatches?: number }
 
-export function LoginFlow({ mode, expired, next }: { mode: 'student' | 'trainer'; expired?: boolean; next?: string | null }) {
+const COPY: Record<Portal, { title: string; subtitle: string }> = {
+  student: { title: 'Student sign in', subtitle: 'Use the Google account you want to learn with.' },
+  trainer: { title: 'Trainer sign in', subtitle: 'Trainer access requires approval by the Super Admin.' },
+  admin: { title: 'Admin sign in', subtitle: 'For the Super Admin account only.' },
+};
+const OTHER_LOGINS: Record<Portal, { portal: Portal; label: string }[]> = {
+  student: [{ portal: 'trainer', label: 'Trainer sign in' }, { portal: 'admin', label: 'Admin sign in' }],
+  trainer: [{ portal: 'student', label: 'Student sign in' }, { portal: 'admin', label: 'Admin sign in' }],
+  admin: [{ portal: 'student', label: 'Student sign in' }, { portal: 'trainer', label: 'Trainer sign in' }],
+};
+export function LoginFlow({ mode, expired, next }: { mode: Portal; expired?: boolean; next?: string | null }) {
   const router = useRouter();
-  usePageTitle(mode === 'student' ? 'Student sign in' : 'Trainer and admin sign in');
+  usePageTitle(COPY[mode].title);
   const { user, loading, setSession } = useAuth();
   const [step, setStep] = useState<Step>({ kind: 'signin' });
   const [error, setError] = useState<string>();
@@ -93,8 +103,7 @@ export function LoginFlow({ mode, expired, next }: { mode: 'student' | 'trainer'
   }
 
   const waiting = loading || !!user;
-  const title = mode === 'student' ? 'Student sign in' : 'Trainer and admin sign in';
-  const subtitle = mode === 'student' ? 'Use the Google account you want to learn with.' : 'Management access requires approval by the Super Admin.';
+  const { title, subtitle } = COPY[mode];
   return (
     <main className="relative grid min-h-screen place-items-center bg-canvas px-4 pb-10 pt-16">
       <div className="absolute right-4 top-4"><ThemePicker /></div>
@@ -102,8 +111,8 @@ export function LoginFlow({ mode, expired, next }: { mode: 'student' | 'trainer'
         <Link href="/" className="mb-5 flex items-center justify-center gap-2 text-lg font-semibold tracking-tight text-fg"><BrandMark />Algora</Link>
         <div className="space-y-5 rounded-xl border border-line bg-surface p-6 shadow-panel sm:p-8">
           <div>
-            <h1 className="text-2xl font-semibold tracking-tight text-fg">{step.kind === 'register' ? (mode === 'student' ? 'Create your account' : 'Request management access') : title}</h1>
-            <p className="mt-1 text-sm text-fg-muted">{step.kind === 'register' ? (mode === 'student' ? 'A few details so your trainer can find you.' : 'The Super Admin reviews every request.') : subtitle}</p>
+            <h1 className="text-2xl font-semibold tracking-tight text-fg">{step.kind === 'register' ? (mode === 'student' ? 'Create your account' : mode === 'trainer' ? 'Request trainer access' : title) : title}</h1>
+            <p className="mt-1 text-sm text-fg-muted">{step.kind === 'register' ? (mode === 'student' ? 'A few details so your trainer can find you.' : mode === 'trainer' ? 'The Super Admin reviews every request.' : subtitle) : subtitle}</p>
           </div>
           {waiting && <p role="status" className="flex items-center justify-center gap-2 py-4 text-sm text-fg-muted"><Spinner />{user ? 'Signing you in…' : 'Checking your session…'}</p>}
           {!waiting && expired && step.kind === 'signin' && <Notice tone="warn">Your session ended. Please sign in again.</Notice>}
@@ -112,6 +121,9 @@ export function LoginFlow({ mode, expired, next }: { mode: 'student' | 'trainer'
           {!waiting && step.kind === 'pending' && <Notice tone="info" title="Access request pending">The Super Admin will review your request. Sign in again once it is approved.</Notice>}
           {!waiting && step.kind === 'rejected' && <Notice tone="error" title="Access request rejected">{step.reason ? `Reason: ${step.reason}. ` : ''}You can submit a new request.</Notice>}
           {!waiting && step.kind === 'rejected' && mode === 'trainer' && <Button variant="secondary" onClick={() => setStep({ kind: 'signin' })}>Sign in again to resubmit</Button>}
+          {!waiting && step.kind === 'register' && mode === 'admin' && (
+            <Notice tone="error" title="Not an admin account">{step.email} is not the Super Admin account. Students and trainers sign in from their own pages, linked below.</Notice>
+          )}
           {!waiting && step.kind === 'register' && mode === 'student' && (
             <form className="space-y-5" onSubmit={(e) => submit(e, step.idToken)} onInvalidCapture={onInvalid} onInput={clearError}>
               <p className="text-sm text-fg-muted">Signed in as <strong className="text-fg">{step.email}</strong>.</p>
@@ -158,8 +170,8 @@ export function LoginFlow({ mode, expired, next }: { mode: 'student' | 'trainer'
             </form>
           )}
         </div>
-        <p className="mt-4 text-center text-sm text-fg-muted">
-          {mode === 'student' ? <>Trainer or admin? <Link className="font-medium text-accent-fg hover:underline" href={`/trainer/login${keepNext}`}>Management sign in</Link></> : <>Student? <Link className="font-medium text-accent-fg hover:underline" href={`/login${keepNext}`}>Student sign in</Link></>}
+        <p className="mt-4 flex flex-wrap justify-center gap-x-4 gap-y-1 text-center text-sm text-fg-muted">
+          {OTHER_LOGINS[mode].map((o) => <Link key={o.portal} className="font-medium text-accent-fg hover:underline" href={`/${o.portal}/login${keepNext}`}>{o.label}</Link>)}
         </p>
       </div>
     </main>

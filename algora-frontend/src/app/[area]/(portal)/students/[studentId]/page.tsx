@@ -11,6 +11,7 @@ import { isAdmin, useAuth } from '@/lib/auth';
 import { fromLabel, safeNext } from '@/lib/nav';
 import { StudentAttendancePanel } from '@/components/attendance/StudentAttendancePanel';
 import type { PerfRow } from '@/components/manage/types';
+import { useStaffBase } from '@/hooks/useStaffBase';
 
 interface Detail {
   student: { _id: string; fullName: string; rollNumber: string; email: string; college?: string; status: string; createdAt: string; sync?: { status: string; lastSuccessAt?: string; possibleGap?: boolean } };
@@ -22,11 +23,12 @@ interface Detail {
 const PAGE = 25;
 
 export default function Page() {
+  const staffBase = useStaffBase();
   const { studentId } = useParams<{ studentId: string }>();
   const { user } = useAuth();
   // Where the manager came from (list with its filters, a batch, analytics...). Validated as an internal management path.
   const from = safeNext(useSearchParams().get('from'), 'TRAINER');
-  const back = from ? { label: fromLabel(from), href: from } : { label: 'Students', href: '/manage/students' };
+  const back = from ? { label: fromLabel(from), href: from } : { label: 'Students', href: `${staffBase}/students` };
   const d = useApi<Detail>(`/analytics/students/${studentId}`);
   const toast = useToast(); const confirm = useConfirm();
   const [revoke, setRevoke] = useState(false); const [reason, setReason] = useState('');
@@ -34,7 +36,7 @@ export default function Page() {
   const [hPage, setHPage] = useState(1);
   const act = useAction({ verify: async () => { await d.reload(); }, onError: (_key, message) => toast.error(message) });
   const s = d.data?.student;
-  useTrackRecent(s ? { href: `/manage/students/${studentId}`, label: s.fullName, kind: 'Student' } : null);
+  useTrackRecent(s ? { href: `${staffBase}/students/${studentId}`, label: s.fullName, kind: 'Student' } : null);
   if (d.error) return <div className="space-y-6"><PageHeader title="Student" breadcrumbs={[back, { label: 'Student' }]} /><ErrorState message={d.error} retry={d.reload} /></div>;
   if (!d.data || !s) return <PageSkeleton variant="detail" label="Loading student" />;
   const { link } = d.data;

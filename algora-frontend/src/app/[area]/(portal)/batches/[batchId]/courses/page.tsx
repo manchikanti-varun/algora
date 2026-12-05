@@ -6,10 +6,12 @@ import { useBatch } from '@/components/manage/BatchContext';
 import { useApi } from '@/hooks/useApi';
 import { api, errorMessage } from '@/lib/api';
 import { loadPublishedCourses } from '@/lib/options';
+import { useStaffBase } from '@/hooks/useStaffBase';
 
 interface BC { _id: string; status: string; assignedAt: string; courseId: { _id: string; title: string; status: string } }
 
 export default function Page() {
+  const staffBase = useStaffBase();
   const { batch, reload } = useBatch();
   usePageTitle(`Courses · ${batch.name}`);
   const bcs = useApi<{ items: BC[] }>(`/batches/${batch._id}/courses`);
@@ -32,7 +34,7 @@ export default function Page() {
               <Combobox label="Course to assign" value={pick} onChange={setPick} load={loadPublishedCourses} placeholder="Search published courses…" hint={already ? 'Already assigned' : undefined} />
             </div>
             <Button disabled={!pick || already} loading={busy} onClick={async () => { if (await run(() => api(`/batches/${batch._id}/courses`, { method: 'POST', body: { courseId: pick } }), 'Course assigned')) setPick(''); }}>Assign</Button>
-            <Link href={`/manage/batches/${batch._id}/visibility`} className="self-center text-[13px] text-accent-fg hover:underline">Chapter Access</Link>
+            <Link href={`${staffBase}/batches/${batch._id}/visibility`} className="self-center text-[13px] text-accent-fg hover:underline">Chapter Access</Link>
           </div>
         </Card>
       )}
@@ -41,10 +43,10 @@ export default function Page() {
           <DataTable rows={bcs.data.items} rowKey={(b) => b._id}
             empty={<EmptyState title="No courses assigned" body="Assign a published course above. Students enrolled now get access automatically." />}
             columns={[
-              { key: 't', header: 'Course', cell: (b) => <Link className="font-medium text-fg hover:text-accent-fg hover:underline" href={`/manage/courses/${b.courseId._id}`} title="Opens the reusable course. Edits apply to every batch using it.">{b.courseId.title}</Link> },
-              { key: 'ca', header: 'This batch', optional: true, cell: (b) => b.status === 'ACTIVE' && <Link className="text-accent-fg hover:underline" href={`/manage/batches/${batch._id}/visibility`}>Chapter access &amp; feedback</Link> },
+              { key: 't', header: 'Course', cell: (b) => <Link className="font-medium text-fg hover:text-accent-fg hover:underline" href={`${staffBase}/courses/${b.courseId._id}`} title="Opens the reusable course. Edits apply to every batch using it.">{b.courseId.title}</Link> },
+              { key: 'ca', header: 'This batch', optional: true, cell: (b) => b.status === 'ACTIVE' && <Link className="text-accent-fg hover:underline" href={`${staffBase}/batches/${batch._id}/visibility`}>Chapter access &amp; feedback</Link> },
               { key: 'prep', header: 'Preparation', optional: true, cell: (b) => b.status === 'ACTIVE' &&
-                <Link className="text-accent-fg hover:underline" href={`/manage/ai-preparation?courseId=${b.courseId._id}`}>AI Preparation</Link> },
+                <Link className="text-accent-fg hover:underline" href={`${staffBase}/ai-preparation?courseId=${b.courseId._id}`}>AI Preparation</Link> },
               { key: 's', header: 'Access in this batch', cell: (b) => <StatusBadge status={b.status} label={b.status === 'ACTIVE' ? 'Has access' : 'Access removed'} /> },
               { key: 'cs', header: 'Course status', optional: true, cell: (b) => <StatusBadge status={b.courseId.status} /> },
               { key: 'a', header: 'Added on', optional: true, cell: (b) => fmtDate(b.assignedAt) },

@@ -1,0 +1,28 @@
+'use client';
+import { useRouter } from 'next/navigation';
+import { useEffect } from 'react';
+import { WrongPortal } from '@/components/Shell';
+import { PageSkeleton } from '@/components/ui';
+import { useAuth } from '@/lib/auth';
+import { legacyLoginPortal, legacyManageTarget, loginHref } from '@/lib/nav';
+/**
+ * Old bookmarks and shared links. Trainers and admins used to share /manage/*; they now have /trainer/* and /admin/*.
+ * Which one applies depends on who is signed in, so the move happens here in the browser. The path, dynamic ids and the
+ * query string are kept. Signed-out visitors go to the matching sign-in and come back to the page they asked for.
+ * This only decides where to send the visitor. Pages and the API still enforce access for the destination.
+ */
+export default function LegacyManage() {
+  const { user, loading, signedOut, expired } = useAuth();
+  const router = useRouter();
+  useEffect(() => {
+    if (loading) return;
+    const { pathname, search } = window.location;
+    if (user) {
+      if (user.role !== 'STUDENT') router.replace(`${legacyManageTarget(user.role, pathname)}${search}`);
+      return;
+    }
+    router.replace(loginHref(legacyLoginPortal(pathname), signedOut ? null : `${pathname}${search}`, expired));
+  }, [loading, user, signedOut, expired, router]);
+  if (user?.role === 'STUDENT') return <WrongPortal role={user.role} />;
+  return <div className="mx-auto max-w-6xl p-8"><PageSkeleton /></div>;
+}

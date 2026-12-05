@@ -6,13 +6,15 @@ import { useApi } from '@/hooks/useApi';
 import { useTrackRecent } from '@/hooks/useRecent';
 import { loadBatches } from '@/lib/options';
 import type { Batch } from '@/components/manage/types';
+import { useStaffBase } from '@/hooks/useStaffBase';
 
 export default function Layout({ children }: { children: React.ReactNode }) {
+  const staffBase = useStaffBase();
   const { batchId } = useParams<{ batchId: string }>();
   const path = usePathname();
   const router = useRouter();
   const b = useApi<Batch>(`/batches/${batchId}`);
-  const base = `/manage/batches/${batchId}`;
+  const base = `${staffBase}/batches/${batchId}`;
   useTrackRecent(b.data ? { href: base, label: b.data.name, kind: 'Batch' } : null);
   if (b.error) return <ErrorState message={b.error} retry={b.reload} />;
   if (!b.data) return <PageSkeleton variant="detail" label="Loading batch" />;
@@ -28,9 +30,9 @@ export default function Layout({ children }: { children: React.ReactNode }) {
   return (
     <BatchCtx.Provider value={{ batch, reload: b.reload }}>
       <PageHeader title={batch.name} meta={<StatusBadge status={batch.status} />} subtitle={subtitle}
-        breadcrumbs={[{ label: 'Batches', href: '/manage/batches' }, { label: batch.name }]}
+        breadcrumbs={[{ label: 'Batches', href: `${staffBase}/batches` }, { label: batch.name }]}
         actions={<Combobox label="Switch batch" value={batch._id} selectedLabel={batch.name} load={loadBatches} className="w-56 max-w-full"
-          onChange={(id) => { if (id && id !== batch._id) router.push(`/manage/batches/${id}${sub}`); }} />} />
+          onChange={(id) => { if (id && id !== batch._id) router.push(`${staffBase}/batches/${id}${sub}`); }} />} />
       {batch.status === 'ARCHIVED' && <div className="mb-4"><Notice tone="warn">This batch is archived and read-only. Change its status in Settings to edit it.</Notice></div>}
       <LinkTabs label="Batch sections" items={tabs} />
       {children}

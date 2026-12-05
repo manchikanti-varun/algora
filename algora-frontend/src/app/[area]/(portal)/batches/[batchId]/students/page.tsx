@@ -9,6 +9,7 @@ import { useAction } from '@/hooks/useAction';
 import { useApi } from '@/hooks/useApi';
 import { useUrlState } from '@/hooks/useUrlState';
 import { api, errorMessage, qs } from '@/lib/api';
+import { useStaffBase } from '@/hooks/useStaffBase';
 
 interface Enr { _id: string; enrolledAt: string; studentId: { _id: string; fullName: string; rollNumber: string; leetcodeUsername?: string } }
 interface Pending { _id: string; rollNumber: string; email?: string; status: string; createdAt: string; claimedAt?: string }
@@ -17,6 +18,7 @@ type Code = { rollNumber: string; claimCode: string };
 const PAGE_SIZE = 100;
 
 export default function Page() {
+  const staffBase = useStaffBase();
   const { batch, reload } = useBatch();
   usePageTitle(`Students · ${batch.name}`);
   const [f, set] = useUrlState({ page: '1', q: '' });
@@ -94,12 +96,12 @@ export default function Page() {
               empty={f.q ? <EmptyState title="No matching students" body="Try a different name or roll number." compact />
                 : <EmptyState title="No students enrolled" body="Enroll a student by roll number, or import a CSV." action={!ro ? <Button onClick={() => setEnrollOpen(true)}>Enroll student</Button> : undefined} />}
               columns={[
-                { key: 'n', header: 'Student', cell: (e) => <><Link className="font-medium text-fg hover:text-accent-fg hover:underline" href={withFrom(`/manage/students/${e.studentId._id}`, `/manage/batches/${batch._id}/students`)}>{e.studentId.fullName}</Link><span className="block text-xs text-fg-subtle">{e.studentId.rollNumber}</span></> },
+                { key: 'n', header: 'Student', cell: (e) => <><Link className="font-medium text-fg hover:text-accent-fg hover:underline" href={withFrom(`${staffBase}/students/${e.studentId._id}`, `${staffBase}/batches/${batch._id}/students`)}>{e.studentId.fullName}</Link><span className="block text-xs text-fg-subtle">{e.studentId.rollNumber}</span></> },
                 { key: 'l', header: 'LeetCode', cell: (e) => e.studentId.leetcodeUsername ?? <StatusBadge status="UNLINKED" /> },
                 { key: 'd', header: 'Enrolled', optional: true, cell: (e) => fmtDate(e.enrolledAt) },
                 { key: 'x', header: <span className="sr-only">Actions</span>, className: 'text-right', cell: (e) => (
                   <Menu label={`Actions for ${e.studentId.fullName}`} items={[
-                    { label: 'View progress', href: `/manage/students/${e.studentId._id}`, icon: <Eye size={15} aria-hidden /> },
+                    { label: 'View progress', href: `${staffBase}/students/${e.studentId._id}`, icon: <Eye size={15} aria-hidden /> },
                     { label: 'Remove from batch', icon: <UserMinus size={15} aria-hidden />, danger: true, hidden: ro, onSelect: async () => {
                       if (await confirm({ title: `Remove ${e.studentId.fullName} from ${batch.name}?`, body: 'They lose access to this batch. Verified progress is kept, and enrolling them again restores it.', confirmLabel: 'Remove', danger: true })) {
                         void act.run(`remove:${e.studentId._id}`, async () => { await api(`/batches/${batch._id}/enrollments/${e.studentId._id}`, { method: 'DELETE' }); refresh(); }, () => toast.success('Student removed'));

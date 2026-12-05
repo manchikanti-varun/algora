@@ -1,4 +1,5 @@
 'use client';
+import { StaffLink } from '@/components/StaffLink';
 import { ArrowDown, ArrowUp } from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
@@ -7,8 +8,8 @@ import { useApi } from '@/hooks/useApi';
 import { useUrlState } from '@/hooks/useUrlState';
 import { api, errorMessage, qs } from '@/lib/api';
 import { statusLabel } from '@/lib/status';
-import { withFrom } from '@/lib/nav';
 import type { Paged } from '@/components/manage/types';
+import { useStaffBase } from '@/hooks/useStaffBase';
 interface ProviderView {
   id: string; displayName: string; priority: number; requested?: boolean; configurationReason?: string | null; envEnabled: boolean; adminEnabled: boolean; authorized: boolean; authorizationReason?: string; transportKind: string;
   status: string; breaker: string; nextEligibleAt: string | null; totalRequests: number; successes: number; failures: number; rateLimited: number; consecutiveFailures: number;
@@ -86,6 +87,7 @@ function whatToDo(d: Overview): string {
   }
 }
 export default function Page() {
+  const staffBase = useStaffBase();
   const o = useApi<Overview>('/leetcode/integration');
   const reloadOverview = o.reload;
   const [u, setU] = useUrlState({ tab: 'providers' });
@@ -120,7 +122,7 @@ export default function Page() {
   };
   return (
     <div className="space-y-6">
-      <PageHeader title="LeetCode & Integrations" subtitle={<>Update queue, providers and sync health. Per-student submission analytics are in <Link className="text-accent-fg hover:underline" href="/manage/analytics?tab=students">Analytics</Link>.</>}
+      <PageHeader title="LeetCode & Integrations" subtitle={<>Update queue, providers and sync health. Per-student submission analytics are in <Link className="text-accent-fg hover:underline" href={`${staffBase}/analytics?tab=students`}>Analytics</Link>.</>}
         actions={<>
           <Button variant="secondary" loading={busy === 'sync-all'} disabled={!d.syncEnabled || d.paused} onClick={async () => {
             if (!await confirm({
@@ -448,7 +450,7 @@ function ProvidersTab({ d, busy, onMove, onToggle }: { d: Overview; busy: boolea
 const sec = (ms: number | null) => (ms === null ? '—' : `${Math.round(ms / 60_000 * 10) / 10} min`);
 /** Student reference that opens the student's detail (sync status, history, LeetCode account), returning here. */
 const who = (s?: { _id?: string; fullName: string; rollNumber: string } | null) => (s
-  ? (s._id ? <Link className="text-accent-fg hover:underline" href={withFrom(`/manage/students/${s._id}`, '/manage/integration')}>{s.fullName} ({s.rollNumber})</Link> : `${s.fullName} (${s.rollNumber})`) : '—');
+  ? (s._id ? <StaffLink className="text-accent-fg hover:underline" to={`/students/${s._id}`} from="/integration">{s.fullName} ({s.rollNumber})</StaffLink> : `${s.fullName} (${s.rollNumber})`) : '—');
 function JobsTab({ d }: { d: Overview }) {
   const [u, setU] = useUrlState({ jstatus: 'FAILED', jpage: '1' });
   const page = Number(u.jpage) || 1;

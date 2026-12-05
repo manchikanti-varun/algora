@@ -5,6 +5,7 @@ import { Badge, Card, DataTable, EmptyState, ErrorState, fmtDateTime, Grid, Inli
 import { useApi } from '@/hooks/useApi';
 import { attendancePct, fmtAttendanceDate, sessionLabel, type StudentAttendance } from '@/lib/attendance';
 import { qs } from '@/lib/api';
+import { useStaffBase } from '@/hooks/useStaffBase';
 
 type Daily = StudentAttendance['daily'][number];
 const combination = (d: Daily) => {
@@ -20,6 +21,7 @@ const dayCell = (v: Daily['morning']) => v ? <StatusBadge status={v} /> : <span 
 
 /** Student attendance summary for management. Reads the authorized `/attendance/students/:id` endpoint. */
 export function StudentAttendancePanel({ studentId, compact = false }: { studentId: string; compact?: boolean }) {
+  const staffBase = useStaffBase();
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const [batchId, setBatchId] = useState('');
@@ -50,7 +52,7 @@ export function StudentAttendancePanel({ studentId, compact = false }: { student
       </Grid>
       {compact ? (
         <div className="flex flex-wrap items-center gap-3 text-sm text-fg-muted">
-          <Link className="font-medium text-accent-fg hover:underline" href={`/manage/attendance/students?studentId=${studentId}`}>View full attendance</Link>
+          <Link className="font-medium text-accent-fg hover:underline" href={`${staffBase}/attendance/students?studentId=${studentId}`}>View full attendance</Link>
           <span>{d.data.student.rollNumber} · {d.data.student.college ?? 'No college'}</span>
         </div>
       ) : (

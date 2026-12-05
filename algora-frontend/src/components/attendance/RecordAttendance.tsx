@@ -14,6 +14,7 @@ import {
   type AttendanceCounts, type ClassifiedRow, type PreviewResult, type PresentEntry, type RosterStudent, type SessionType,
 } from '@/lib/attendance';
 import { loadBatches } from '@/lib/options';
+import { useStaffBase } from '@/hooks/useStaffBase';
 
 const RESULT: Record<ClassifiedRow['result'], { label: string; tone: 'success' | 'warning' | 'danger' | 'neutral' }> = {
   PRESENT: { label: 'Present', tone: 'success' },
@@ -27,6 +28,7 @@ const RESULT: Record<ClassifiedRow['result'], { label: string; tone: 'success' |
 const PAGE = 25;
 
 export function RecordAttendance({ batchId: fixedBatchId, batchName, onRecorded }: { batchId?: string; batchName?: string; onRecorded?: (id: string) => void }) {
+  const staffBase = useStaffBase();
   const router = useRouter();
   const toast = useToast();
   const batch = useApi<{ _id: string; name: string }>(fixedBatchId && !batchName ? `/batches/${fixedBatchId}` : null);
@@ -87,7 +89,7 @@ export function RecordAttendance({ batchId: fixedBatchId, batchName, onRecorded 
       toast.success(finalize ? 'Attendance has been recorded successfully.' : 'Attendance saved as a draft.');
       setConfirmed(false);
       if (onRecorded) onRecorded(r.session._id);
-      else router.push(`/manage/attendance/sessions/${r.session._id}`);
+      else router.push(`${staffBase}/attendance/sessions/${r.session._id}`);
     } catch (e) { setError(errorMessage(e)); } finally { setBusy(null); }
   }
 
@@ -120,6 +122,8 @@ export function RecordAttendance({ batchId: fixedBatchId, batchName, onRecorded 
                 <input ref={fileRef} id={id} type="file" accept=".csv,text/csv" className="sr-only" onChange={(e) => void readFile(e.target.files?.[0])} />
                 <Button type="button" variant="secondary" icon={<FileUp size={15} aria-hidden />} onClick={() => fileRef.current?.click()}>Choose CSV file</Button>
                 {csv && <Button type="button" variant="ghost" size="sm" icon={<RotateCcw size={14} aria-hidden />} onClick={() => { setCsv(''); setFileName(''); setPreview(null); if (fileRef.current) fileRef.current.value = ''; }}>Remove</Button>}
+                {/* A file download from the API, not a page navigation, so a plain anchor is correct. */}
+                {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
                 <a className="inline-flex items-center gap-1 text-[13px] font-medium text-accent-fg hover:underline" href="/api/v1/attendance/template">
                   <Download size={14} aria-hidden />Sample CSV
                 </a>
@@ -147,7 +151,7 @@ export function RecordAttendance({ batchId: fixedBatchId, batchName, onRecorded 
           <Button icon={<Upload size={15} aria-hidden />} loading={busy === 'preview'} disabled={!!busy || !effectiveBatch || !csv.trim()} onClick={() => void doPreview()}>
             Review attendance
           </Button>
-          <Link className="text-[13px] text-fg-muted hover:text-fg hover:underline" href={`/manage/attendance/sessions?batchId=${effectiveBatch}`}>View recorded sessions</Link>
+          <Link className="text-[13px] text-fg-muted hover:text-fg hover:underline" href={`${staffBase}/attendance/sessions?batchId=${effectiveBatch}`}>View recorded sessions</Link>
         </div>
       </Card>
 
@@ -170,7 +174,7 @@ export function RecordAttendance({ batchId: fixedBatchId, batchName, onRecorded 
           )}
           {preview.existingSession && (
             <div className="mt-4"><Notice tone="warn" title="Attendance has already been recorded for this session">
-              <Link className="font-medium text-accent-fg hover:underline" href={`/manage/attendance/sessions/${preview.existingSession._id}`}>Open the existing session</Link> to review it or make a correction. A second session cannot be created for the same batch, date and session.
+              <Link className="font-medium text-accent-fg hover:underline" href={`${staffBase}/attendance/sessions/${preview.existingSession._id}`}>Open the existing session</Link> to review it or make a correction. A second session cannot be created for the same batch, date and session.
             </Notice></div>
           )}
           {!!(counts.duplicates || counts.unknown || counts.invalid || counts.outOfBatch || counts.notEligible) && (

@@ -12,6 +12,7 @@ import { isAdmin, useAuth } from '@/lib/auth';
 import { withFrom } from '@/lib/nav';
 import { loadBatches, loadColleges } from '@/lib/options';
 import { useState } from 'react';
+import { useStaffBase } from '@/hooks/useStaffBase';
 
 interface Row { _id: string; fullName: string; rollNumber: string; college: string | null; status: string; syncStatus: string; lastSyncAt: string | null; possibleGap?: boolean; syncError?: string | null; syncDetail?: string | null; link: { status: string; username: string } | null; batches: number }
 
@@ -26,6 +27,7 @@ const ISSUES = [
 ];
 
 export default function Page() {
+  const staffBase = useStaffBase();
   const { user } = useAuth();
   const router = useRouter();
   const sp = useSearchParams();
@@ -60,14 +62,14 @@ export default function Page() {
           <>
             <DataTable
               updating={list.updating} toolbar={toolbar} columnsKey="students" caption="Students" rows={list.data?.items ?? []} rowKey={(r) => r._id}
-              onRowClick={(r) => router.push(withFrom(`/manage/students/${r._id}`, here))}
+              onRowClick={(r) => router.push(withFrom(`${staffBase}/students/${r._id}`, here))}
               empty={!list.data ? <TableSkeleton /> : (
                 <EmptyState title={filtered ? 'No students match these filters' : 'No students yet'}
                   body={filtered ? undefined : 'Students appear here after they register and are enrolled in a batch.'}
                   action={filtered ? <Button variant="secondary" size="sm" onClick={clear}>Clear filters</Button> : undefined} />
               )}
               columns={[
-                { key: 'student', header: 'Student', cell: (r) => <div><Link className="inline-flex items-center gap-1.5 font-medium text-accent-fg hover:underline" href={withFrom(`/manage/students/${r._id}`, here)}>{r.fullName}<LinkPending className="!size-3" /></Link><p className="text-xs text-fg-subtle">{r.rollNumber}</p></div> },
+                { key: 'student', header: 'Student', cell: (r) => <div><Link className="inline-flex items-center gap-1.5 font-medium text-accent-fg hover:underline" href={withFrom(`${staffBase}/students/${r._id}`, here)}>{r.fullName}<LinkPending className="!size-3" /></Link><p className="text-xs text-fg-subtle">{r.rollNumber}</p></div> },
                 { key: 'college', header: 'College', optional: true, cell: (r) => r.college ?? '—' },
                 { key: 'batches', header: 'Batches', optional: true, align: 'right', cell: (r) => <span className="tabular-nums">{r.batches}</span> },
                 { key: 'leetcode', header: 'LeetCode', cell: (r) => r.link ? <span className="inline-flex items-center gap-2">{r.link.username}<StatusBadge status={r.link.status} /></span> : <StatusBadge status="UNLINKED" /> },

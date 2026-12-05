@@ -5,6 +5,7 @@ import { SessionsTable } from '@/components/attendance/SessionsTable';
 import { useBatch } from '@/components/manage/BatchContext';
 import { useApi } from '@/hooks/useApi';
 import { attendancePct, type SessionSummary } from '@/lib/attendance';
+import { useStaffBase } from '@/hooks/useStaffBase';
 
 interface Summary {
   batch: { _id: string; name: string; status: string }; enrolled: number;
@@ -15,9 +16,10 @@ interface Summary {
 }
 
 export default function Page() {
+  const staffBase = useStaffBase();
   const { batch } = useBatch();
   const d = useApi<Summary>(`/attendance/batch/${batch._id}/summary`);
-  const base = `/manage/batches/${batch._id}`;
+  const base = `${staffBase}/batches/${batch._id}`;
   if (d.error) return <ErrorState message={d.error} retry={d.reload} />;
   if (!d.data) return <PageSkeleton />;
   return (
@@ -29,15 +31,15 @@ export default function Page() {
         <StatCard label="Morning / Afternoon" value={`${attendancePct(d.data.morning.percentage)} / ${attendancePct(d.data.afternoon.percentage)}`} hint={`${d.data.morning.sessions} morning · ${d.data.afternoon.sessions} afternoon`} />
       </Grid>
       <div className="flex flex-wrap gap-2">
-        <ButtonLink href={`/manage/attendance/record?batchId=${batch._id}`} size="sm" icon={<Plus size={15} aria-hidden />}>Record attendance</ButtonLink>
-        <ButtonLink href={`/manage/attendance/sessions?batchId=${batch._id}`} variant="secondary" size="sm">View attendance</ButtonLink>
-        <ButtonLink href={`/manage/attendance/students?batchId=${batch._id}`} variant="secondary" size="sm">View student attendance</ButtonLink>
+        <ButtonLink href={`${staffBase}/attendance/record?batchId=${batch._id}`} size="sm" icon={<Plus size={15} aria-hidden />}>Record attendance</ButtonLink>
+        <ButtonLink href={`${staffBase}/attendance/sessions?batchId=${batch._id}`} variant="secondary" size="sm">View attendance</ButtonLink>
+        <ButtonLink href={`${staffBase}/attendance/students?batchId=${batch._id}`} variant="secondary" size="sm">View student attendance</ButtonLink>
         <DownloadButton path={`/attendance/export?type=batch&batchId=${batch._id}&format=xlsx`}>Export</DownloadButton>
       </div>
       <Card title="Recent attendance sessions" description="Recorded for this batch" flush>
         <SessionsTable sessions={d.data.recent} empty={
           <EmptyState icon={CalendarCheck2} title="No attendance recorded" body="Upload a scanner CSV to record Morning or Afternoon attendance."
-            action={<ButtonLink href={`/manage/attendance/record?batchId=${batch._id}`} size="sm">Record attendance</ButtonLink>} />
+            action={<ButtonLink href={`${staffBase}/attendance/record?batchId=${batch._id}`} size="sm">Record attendance</ButtonLink>} />
         } />
       </Card>
     </div>

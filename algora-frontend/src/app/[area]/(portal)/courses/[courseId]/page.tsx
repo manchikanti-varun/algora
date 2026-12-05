@@ -11,10 +11,12 @@ import { useAction, type ActionState } from '@/hooks/useAction';
 import { api, errorMessage } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import type { Chapter, CourseDetail, Problem } from '@/components/manage/types';
+import { useStaffBase } from '@/hooks/useStaffBase';
 /** Client-side preview of the backend's canonical slug rule. The backend is authoritative. */
 const previewSlug = (url: string) => { try { const u = new URL(url.trim()); if (!/^(www\.)?leetcode\.com$/.test(u.hostname) || u.protocol !== 'https:') return null; return u.pathname.match(/^\/problems\/([A-Za-z0-9-]{1,100})(\/|$)/)?.[1].toLowerCase() ?? null; } catch { return null; } };
 type ProblemBody = { title: string; url: string; difficulty: string };
 export default function Page() {
+  const staffBase = useStaffBase();
   const { courseId } = useParams<{ courseId: string }>();
   const { user } = useAuth();
   const can = !!user?.canManageCourses;
@@ -22,7 +24,7 @@ export default function Page() {
   const c = useApi<CourseDetail>(`/courses/${courseId}${can && showArchived ? '?includeArchived=1' : ''}`);
   const [url, setUrl] = useUrlState({ tab: 'content' });
   const tab = url.tab === 'preview' ? 'preview' : 'content';
-  useTrackRecent(c.data ? { href: `/manage/courses/${courseId}`, label: c.data.title, kind: 'Course' } : null);
+  useTrackRecent(c.data ? { href: `${staffBase}/courses/${courseId}`, label: c.data.title, kind: 'Course' } : null);
   const toast = useToast(); const confirm = useConfirm();
   const [modal, setModal] = useState<null | { kind: 'course' } | { kind: 'chapter'; ch?: Chapter } | { kind: 'problem'; ch: Chapter; p: Problem }>(null);
   // Errors for actions inside a dialog are shown in the dialog (which stays open with the input); others are toasts.
@@ -88,7 +90,7 @@ export default function Page() {
   const noProblems = !problemCount;
   return (
     <div>
-      <PageHeader breadcrumbs={[{ label: 'Courses', href: '/manage/courses' }, { label: course.title }]} title={course.title} meta={<StatusBadge status={course.status} />}
+      <PageHeader breadcrumbs={[{ label: 'Courses', href: `${staffBase}/courses` }, { label: course.title }]} title={course.title} meta={<StatusBadge status={course.status} />}
         subtitle={`${activeChapters.length} ${activeChapters.length === 1 ? 'chapter' : 'chapters'} · ${problemCount} ${problemCount === 1 ? 'problem' : 'problems'}`}
         actions={can && <>
           {course.status === 'DRAFT' && <>
@@ -129,7 +131,7 @@ export default function Page() {
                   actions={can && (archived
                     ? <Button size="sm" variant="secondary" loading={act.isPending(`row:${ch._id}`)} onClick={() => void run(() => api(`/chapters/${ch._id}`, { method: 'PATCH', body: { status: 'ACTIVE' } }), 'Chapter restored', `row:${ch._id}`)}>Restore</Button>
                     : <>
-                      <ButtonLink size="sm" variant="ghost" href={`/manage/ai-preparation?courseId=${course._id}&chapterId=${ch._id}`}>Prepare chapter</ButtonLink>
+                      <ButtonLink size="sm" variant="ghost" href={`${staffBase}/ai-preparation?courseId=${course._id}&chapterId=${ch._id}`}>Prepare chapter</ButtonLink>
                       <Button size="sm" variant="secondary" icon={<Plus size={15} aria-hidden />} onClick={() => setLibraryChapterId(ch._id)}>Add problems</Button>
                       <IconButton label="Move chapter up" icon={<ChevronUp size={16} aria-hidden />} disabled={idx === 0 || reordering} onClick={() => moveChapter(ch, -1)} />
                       <IconButton label="Move chapter down" icon={<ChevronDown size={16} aria-hidden />} disabled={idx === activeChapters.length - 1 || reordering} onClick={() => moveChapter(ch, 1)} />

@@ -1,11 +1,12 @@
 import Link from 'next/link';
-import { ChevronRight, GraduationCap, ShieldCheck } from 'lucide-react';
+import { ChevronRight, GraduationCap, ShieldCheck, UserRoundCog } from 'lucide-react';
 import { BrandMark } from '@/components/BrandMark';
 import { ThemePicker } from '@/components/ThemePicker';
 
 const choices = [
-  { href: '/login', title: 'Student', body: 'Follow your courses, solve problems and track verified progress.', icon: GraduationCap },
-  { href: '/trainer/login', title: 'Trainer or admin', body: 'Manage batches, chapter access, students and analytics.', icon: ShieldCheck },
+  { href: '/student/login', title: 'Student', body: 'Follow your courses, solve problems and track verified progress.', icon: GraduationCap },
+  { href: '/trainer/login', title: 'Trainer', body: 'Manage your batches, chapter access, attendance and student progress.', icon: UserRoundCog },
+  { href: '/admin/login', title: 'Admin', body: 'Approve trainers and manage colleges, settings and reports.', icon: ShieldCheck },
 ];
 
 import { PageTitle } from '@/components/PageTitle';

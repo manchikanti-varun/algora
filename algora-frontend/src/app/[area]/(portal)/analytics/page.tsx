@@ -1,4 +1,5 @@
 'use client';
+import { StaffLink } from '@/components/StaffLink';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Download } from 'lucide-react';
@@ -14,6 +15,7 @@ import { useUrlState } from '@/hooks/useUrlState';
 import { qs } from '@/lib/api';
 import { attendancePct, localToday, type BatchAttendanceRow, type DailyRow, type LowAttendanceRow } from '@/lib/attendance';
 import { loadBatches, loadColleges, loadCourses, loadStudents } from '@/lib/options';
+import { useStaffBase } from '@/hooks/useStaffBase';
 
 type Tab = 'overview' | 'students' | 'batches' | 'courses' | 'chapters' | 'problems' | 'completion' | 'colleges' | 'attendance';
 const TABS: { key: Tab; label: string }[] = [
@@ -120,6 +122,7 @@ export default function Page() {
 
 // ---------------------------------------------------------------------------------------------------------------- overview
 function OverviewView({ f, set, scope, exp, report, busy }: ViewProps) {
+  const staffBase = useStaffBase();
   const o = useApi<Overview>(`/analytics/overview${qs(scope)}`, { keep: true });
   const att = useApi<AttendanceOverview>(`/attendance/analytics/batches${qs({ batchId: f.batchId, collegeId: f.collegeId })}`, { keep: true });
   const t = o.data?.totals;
@@ -172,7 +175,7 @@ function OverviewView({ f, set, scope, exp, report, busy }: ViewProps) {
             <DataTable updating={o.updating} rows={o.data.needsSupport.slice(0, 10)} rowKey={(r) => `${r.studentId}-${r.batchCourseId}`} caption="Students needing support"
               empty={<EmptyState compact title="Nobody flagged" body="No students currently match these criteria." />}
               columns={[
-                { key: 'name', header: 'Student', cell: (r) => <Link className="font-medium text-accent-fg hover:underline" href={`/manage/students/${r.studentId}`}>{r.name}</Link> },
+                { key: 'name', header: 'Student', cell: (r) => <Link className="font-medium text-accent-fg hover:underline" href={`${staffBase}/students/${r.studentId}`}>{r.name}</Link> },
                 { key: 'roll', header: 'Roll number', cell: (r) => <span className="tabular-nums">{r.rollNumber}</span> },
                 { key: 'batch', header: 'Batch', cell: (r) => r.batch },
                 { key: 'course', header: 'Course', cell: (r) => r.course },
@@ -188,6 +191,7 @@ function OverviewView({ f, set, scope, exp, report, busy }: ViewProps) {
 
 // ---------------------------------------------------------------------------------------------------------------- students
 function StudentsView({ f, set, scope, exp, report, busy, page, setPage }: ViewProps) {
+  const staffBase = useStaffBase();
   const selected = f.studentId;
   const d = useApi<StudentDetail>(selected ? `/analytics/students/${selected}${qs({ batchId: f.batchId, courseId: f.courseId })}` : null, { keep: true });
   const all = useApi<Paged<PerfRow>>(!selected ? `/analytics/students${qs({ ...scope, page, sort: 'points', dir: 'desc' })}` : null, { keep: true });
@@ -242,7 +246,7 @@ function StudentsView({ f, set, scope, exp, report, busy, page, setPage }: ViewP
                 <p className="text-sm text-fg-muted">{detail.student.rollNumber} · {detail.student.college ?? 'No college'}</p>
                 <p className="mt-1 text-[13px] text-fg-subtle">LeetCode: {detail.link?.state ? <StatusBadge status={detail.link.state} /> : <StatusBadge status="UNLINKED" />}</p>
               </div>
-              <Link className="text-sm font-medium text-accent-fg hover:underline" href={`/manage/students/${detail.student._id}`}>Open student record</Link>
+              <Link className="text-sm font-medium text-accent-fg hover:underline" href={`${staffBase}/students/${detail.student._id}`}>Open student record</Link>
             </div>
             <DescriptionList cols={3} items={[
               { label: 'Batches', value: detail.enrollments.map((e) => e.batch).filter(Boolean).join(', ') || 'None' },
@@ -315,6 +319,7 @@ function StudentsView({ f, set, scope, exp, report, busy, page, setPage }: ViewP
 
 // ---------------------------------------------------------------------------------------------------------------- batches
 function BatchesView({ f, set, exp, report, busy, pickBatch, page, setPage }: ViewProps) {
+  const staffBase = useStaffBase();
   const router = useRouter();
   const d = useApi<BatchDetail>(f.batchId ? `/analytics/batches/${f.batchId}${qs({ courseId: f.courseId, difficulty: f.difficulty, q: f.q })}` : null, { keep: true });
   const bcs = useApi<{ items: { status: string; courseId: { _id: string; title: string } }[] }>(f.batchId ? `/batches/${f.batchId}/courses` : null);
@@ -378,7 +383,7 @@ function BatchesView({ f, set, exp, report, busy, pickBatch, page, setPage }: Vi
           <Card title="Student performance" description="Filtered by the batch and course above" flush>
             <DataTable updating={d.updating} rows={paged} rowKey={(r) => `${r.studentId}-${r.batchCourseId}`} caption="Batch students" empty={<EmptyState title="No students match these filters" />}
               columns={studentColumns}
-              onRowClick={(r) => router.push(`/manage/analytics?tab=students&studentId=${r.studentId}&batchId=${f.batchId}`)} />
+              onRowClick={(r) => router.push(`${staffBase}/analytics?tab=students&studentId=${r.studentId}&batchId=${f.batchId}`)} />
             <Pagination page={page} pageSize={25} total={rows.length} onPage={setPage} />
           </Card>
           <Card title="Students who may need support" flush>
@@ -753,7 +758,7 @@ function AttendanceView({ f, set, attendanceScope, attendanceExport, busy, exp }
 // ---------------------------------------------------------------------------------------------------------------- shared pieces
 const studentColumns: Column<PerfRow>[] = [
   { key: 'roll', header: 'Roll number', cell: (r) => <span className="tabular-nums">{r.rollNumber}</span> },
-  { key: 'name', header: 'Student', cell: (r) => <Link className="font-medium text-accent-fg hover:underline" href={`/manage/students/${r.studentId}`}>{r.name}</Link> },
+  { key: 'name', header: 'Student', cell: (r) => <StaffLink className="font-medium text-accent-fg hover:underline" to={`/students/${r.studentId}`}>{r.name}</StaffLink> },
   { key: 'course', header: 'Course', cell: (r) => r.course },
   { key: 'solved', header: 'Verified', cell: (r) => <span className="tabular-nums">{r.solved} / {r.accessible}</span> },
   { key: 'e', header: 'Easy', align: 'right', cell: (r) => r.easy },

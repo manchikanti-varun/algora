@@ -9,11 +9,13 @@ import { useApi } from '@/hooks/useApi';
 import { useUrlState } from '@/hooks/useUrlState';
 import { qs } from '@/lib/api';
 import type { SessionSummary } from '@/lib/attendance';
+import { useStaffBase } from '@/hooks/useStaffBase';
 
 type State = AttendanceScope & { status: string; q: string; page: string; sort: string; dir: string };
 const PAGE = 25;
 
 export default function Page() {
+  const staffBase = useStaffBase();
   const [state, set] = useUrlState<State>({ batchId: '', collegeId: '', from: '', to: '', sessionType: '', status: '', q: '', page: '', sort: '', dir: '' });
   const data = useApi<{ items: SessionSummary[]; total: number; page: number; pageSize: number }>(`/attendance/sessions${qs({ ...state, pageSize: PAGE, page: state.page || 1 })}`, { keep: true });
   const sort = state.sort ? { key: state.sort as 'date' | 'eligible' | 'present' | 'absent', dir: (state.dir === 'asc' ? 'asc' : 'desc') as 'asc' | 'desc' } : undefined;
@@ -22,7 +24,7 @@ export default function Page() {
   return (
     <div className="space-y-6">
       <PageHeader title="Attendance sessions" subtitle="Every recorded session, with drafts and cancellations."
-        actions={<ButtonLink href={`/manage/attendance/record${state.batchId ? `?batchId=${state.batchId}` : ''}`} icon={<Plus size={16} aria-hidden />}>Record attendance</ButtonLink>} />
+        actions={<ButtonLink href={`${staffBase}/attendance/record${state.batchId ? `?batchId=${state.batchId}` : ''}`} icon={<Plus size={16} aria-hidden />}>Record attendance</ButtonLink>} />
       <AttendanceTabs />
       <AttendanceScopeFilters value={state} onChange={(patch) => set({ ...patch, page: '' })} onClear={() => set({ batchId: '', collegeId: '', from: '', to: '', sessionType: '', status: '', q: '', page: '' })} updating={data.updating}
         extra={<>

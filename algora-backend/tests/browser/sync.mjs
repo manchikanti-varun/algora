@@ -21,7 +21,7 @@ async function persona(browser, t) {
   const ctx = await browser.newContext({ viewport: { width: 1360, height: 900 } });
   await ctx.addInitScript((t) => { window.__t = t; window.google = { accounts: { id: { initialize: (o) => { window.__cb = o.callback; }, renderButton: (el) => { const b = document.createElement('button'); b.textContent = 'Mock Google sign-in'; b.onclick = () => window.__cb({ credential: window.__t }); el.appendChild(b); } } } }; }, t);
   const page = await ctx.newPage(); page.setDefaultTimeout(15_000);
-  await page.goto(`${FE}/login`); await page.getByRole('button', { name: 'Mock Google sign-in' }).click();
+  await page.goto(`${FE}/student/login`); await page.getByRole('button', { name: 'Mock Google sign-in' }).click();
   return { ctx, page };
 }
 const apiAs = (page, method, path, body) => page.evaluate(async ([method, path, body]) => {
@@ -35,7 +35,7 @@ const fe = await start('npx', ['next', 'start', '-p', '3000'], '../algora-fronte
 const browser = await chromium.launch();
 try {
   const admin = await persona(browser, 'tok|sub-admin|admin@example.com|Ada Admin');
-  await admin.page.waitForURL('**/manage/dashboard');
+  await admin.page.waitForURL('**/admin/dashboard');
   let ids;
   await step('Setup through the API as Super Admin: course (2 problems), active batch, unlocked chapter, enrollment', async () => {
     const c = (await apiAs(admin.page, 'POST', '/courses', { title: 'DSA' })).body;
@@ -161,7 +161,7 @@ try {
     assert(d.body.items[0].solved === 0 && d.body.items[0].linkState !== 'LINKED', JSON.stringify(d.body.items[0]));
   });
   await step('Integration dashboard: provider shown as serving; pausing shows students a paused state; resume restores', async () => {
-    await admin.page.goto(`${FE}/manage/integration`);
+    await admin.page.goto(`${FE}/admin/integration`);
     await admin.page.getByText('Mock (mock)', { exact: true }).waitFor();
     await admin.page.getByText('Serving', { exact: true }).waitFor();
     await admin.page.getByText('A development mock provider is active').waitFor();
@@ -187,7 +187,7 @@ try {
     assert(review.status === 200, JSON.stringify(review.body));
     await s.page.goto(`${FE}/student/dashboard`);
     await s.page.getByText('Progress updates are paused').first().waitFor();
-    await admin.page.goto(`${FE}/manage/integration`);
+    await admin.page.goto(`${FE}/admin/integration`);
     await admin.page.getByRole('button', { name: 'Resume synchronization' }).click();
     await admin.page.getByText('Synchronization resumed').first().waitFor();
   });

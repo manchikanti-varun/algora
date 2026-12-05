@@ -2,6 +2,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { clearAiDrafts } from './aiDrafts';
 import { api, ApiError, setCsrfToken, setUnauthorizedHandler } from './api';
+import { homeOf } from './nav';
 
 export type Role = 'SUPER_ADMIN' | 'TRAINER' | 'STUDENT';
 export interface SessionUser {
@@ -18,7 +19,7 @@ interface Ctx {
   logout: () => Promise<void>;
 }
 const AuthCtx = createContext<Ctx | null>(null);
-export const homeFor = (r: Role) => (r === 'STUDENT' ? '/student/dashboard' : '/manage/dashboard');
+export const homeFor = (r: Role) => homeOf(r);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<SessionUser | null>(null);

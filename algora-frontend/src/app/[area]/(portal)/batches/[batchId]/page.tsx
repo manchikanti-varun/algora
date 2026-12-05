@@ -6,14 +6,16 @@ import { useBatch } from '@/components/manage/BatchContext';
 import { withFrom } from '@/lib/nav';
 import { useApi } from '@/hooks/useApi';
 import type { Overview } from '@/components/manage/types';
+import { useStaffBase } from '@/hooks/useStaffBase';
 
 type Resp = Overview & { chapters: { chapter: string; course: string; avgCompletionPct: number | null; completedStudents: number; students: number }[] };
 
 export default function Page() {
+  const staffBase = useStaffBase();
   const { batch } = useBatch();
   usePageTitle(`Overview · ${batch.name}`);
   const a = useApi<Resp>(`/analytics/batches/${batch._id}`);
-  const base = `/manage/batches/${batch._id}`;
+  const base = `${staffBase}/batches/${batch._id}`;
   const ro = batch.status === 'ARCHIVED';
   if (a.error) return <ErrorState message={a.error} retry={a.reload} />;
   if (!a.data) return <PageSkeleton />;
@@ -46,7 +48,7 @@ export default function Page() {
             <ul className="divide-y divide-line">
               {support.map((r) => (
                 <li key={`${r.studentId}-${r.batchCourseId}`} className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm">
-                  <Link className="min-w-0 truncate font-medium text-fg hover:text-accent-fg hover:underline" href={withFrom(`/manage/students/${r.studentId}`, base)}>{r.name}</Link>
+                  <Link className="min-w-0 truncate font-medium text-fg hover:text-accent-fg hover:underline" href={withFrom(`${staffBase}/students/${r.studentId}`, base)}>{r.name}</Link>
                   {r.linkState === 'UNLINKED' ? <StatusBadge status="UNLINKED" /> : <span className="shrink-0 tabular-nums text-fg-muted">{pct(r.completionPct)}</span>}
                 </li>
               ))}

@@ -8,7 +8,9 @@ import { useUrlState } from '@/hooks/useUrlState';
 import { qs } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import type { Course, Paged } from '@/components/manage/types';
+import { useStaffBase } from '@/hooks/useStaffBase';
 export default function Page() {
+  const staffBase = useStaffBase();
   const { user } = useAuth();
   const router = useRouter();
   const can = !!user?.canManageCourses;
@@ -17,13 +19,13 @@ export default function Page() {
   const dq = useDebounced(f.q);
   const list = useApi<Paged<Course>>(`/courses${qs({ q: dq, status: can ? f.status : '', page })}`, { keep: true });
   const filtered = !!(f.q || f.status);
-  const newCourse = can ? <ButtonLink href="/manage/courses/new" icon={<Plus size={16} aria-hidden />}>New course</ButtonLink> : null;
+  const newCourse = can ? <ButtonLink href={`${staffBase}/courses/new`} icon={<Plus size={16} aria-hidden />}>New course</ButtonLink> : null;
   return (
     <div>
       <PageHeader title="Courses" subtitle="Reusable course content. Add a course to any batch; chapter access is set per batch." actions={newCourse} />
       <Card flush>
         <DataTable updating={list.updating} rows={list.data?.items ?? []} rowKey={(c) => c._id} caption="Courses" columnsKey="courses"
-          onRowClick={(c) => router.push(`/manage/courses/${c._id}`)}
+          onRowClick={(c) => router.push(`${staffBase}/courses/${c._id}`)}
           toolbar={<>
             <SearchInput value={f.q} onChange={(v) => set({ q: v, page: '' })} placeholder="Search courses" label="Search courses" />
             {can && <InlineSelect label="Status" value={f.status} onChange={(v) => set({ status: v, page: '' })}
@@ -36,7 +38,7 @@ export default function Page() {
                 action={filtered ? undefined : newCourse} />}
           columns={[
             { key: 't', header: 'Course', cell: (c) => <div className="min-w-0 max-w-sm">
-              <Link className="inline-flex items-center gap-1.5 font-medium text-accent-fg hover:underline" href={`/manage/courses/${c._id}`}>{c.title}<LinkPending className="!size-3" /></Link>
+              <Link className="inline-flex items-center gap-1.5 font-medium text-accent-fg hover:underline" href={`${staffBase}/courses/${c._id}`}>{c.title}<LinkPending className="!size-3" /></Link>
               {c.description && <p className="truncate text-[13px] text-fg-muted"><LinkifiedText text={c.description} /></p>}
             </div> },
             { key: 'ch', header: 'Chapters', cell: (c) => <span className="tabular-nums">{c.chapterCount ?? 0}</span> },

@@ -10,6 +10,7 @@ import { useUrlState } from '@/hooks/useUrlState';
 import { attendancePct, type SessionSummary } from '@/lib/attendance';
 import { api, errorMessage, qs } from '@/lib/api';
 import { isAdmin, useAuth } from '@/lib/auth';
+import { useStaffBase } from '@/hooks/useStaffBase';
 
 interface Overview {
   totals: { sessions: number; eligible: number; present: number; absent: number; morningSessions: number; afternoonSessions: number; draftSessions: number; cancelledSessions: number; percentage: number | null };
@@ -17,6 +18,7 @@ interface Overview {
 }
 
 export default function Page() {
+  const staffBase = useStaffBase();
   const [filters, setFilters] = useUrlState<AttendanceScope>({ batchId: '', collegeId: '', from: '', to: '', sessionType: '' });
   const o = useApi<Overview>(`/attendance/overview${qs(filters)}`, { keep: true });
   const { user } = useAuth(); const toast = useToast(); const confirm = useConfirm();
@@ -31,7 +33,7 @@ export default function Page() {
   return (
     <div className="space-y-6">
       <PageHeader title="Attendance" subtitle="QR-scanned attendance for the batches you can access."
-        actions={<ButtonLink href={`/manage/attendance/record${filters.batchId ? `?batchId=${filters.batchId}` : ''}`} icon={<Plus size={16} aria-hidden />}>Record attendance</ButtonLink>} />
+        actions={<ButtonLink href={`${staffBase}/attendance/record${filters.batchId ? `?batchId=${filters.batchId}` : ''}`} icon={<Plus size={16} aria-hidden />}>Record attendance</ButtonLink>} />
       <AttendanceTabs />
       <AttendanceScopeFilters value={filters} onChange={(patch) => setFilters(patch)} onClear={clear} updating={o.updating} />
       {o.error ? <ErrorState message={o.error} retry={o.reload} /> : !o.data ? <PageSkeleton /> : (
@@ -43,10 +45,10 @@ export default function Page() {
             <StatCard label="Overall attendance" value={attendancePct(o.data.totals.percentage)} hint={`${o.data.batchesWithAttendance} of ${o.data.batches} batch${o.data.batches === 1 ? '' : 'es'} with attendance`} icon={<FileBarChart size={16} aria-hidden />} />
           </Grid>
           <div className="flex flex-wrap gap-2">
-            <ButtonLink href="/manage/attendance/sessions" variant="secondary" size="sm">Session history</ButtonLink>
-            <ButtonLink href="/manage/attendance/analytics" variant="secondary" size="sm">Analytics</ButtonLink>
-            <ButtonLink href="/manage/attendance/register" variant="secondary" size="sm">Attendance register</ButtonLink>
-            <ButtonLink href="/manage/attendance/students" variant="secondary" size="sm">Student attendance</ButtonLink>
+            <ButtonLink href={`${staffBase}/attendance/sessions`} variant="secondary" size="sm">Session history</ButtonLink>
+            <ButtonLink href={`${staffBase}/attendance/analytics`} variant="secondary" size="sm">Analytics</ButtonLink>
+            <ButtonLink href={`${staffBase}/attendance/register`} variant="secondary" size="sm">Attendance register</ButtonLink>
+            <ButtonLink href={`${staffBase}/attendance/students`} variant="secondary" size="sm">Student attendance</ButtonLink>
             {isAdmin(user) && <Button variant="ghost" size="sm" loading={rechecking} loadingText="Rechecking…" onClick={() => void reconcile()}>Recheck session counts</Button>}
           </div>
           <Card title="Recent sessions" description="Newest recorded attendance across the selected scope" actions={
@@ -57,7 +59,7 @@ export default function Page() {
           } flush>
             <SessionsTable sessions={o.data.recent} showBatch empty={
               <EmptyState icon={CalendarCheck2} title="No attendance recorded yet" body="Record attendance from a scanner CSV to start building history."
-                action={<ButtonLink href={`/manage/attendance/record${filters.batchId ? `?batchId=${filters.batchId}` : ''}`} size="sm">Record attendance</ButtonLink>} />
+                action={<ButtonLink href={`${staffBase}/attendance/record${filters.batchId ? `?batchId=${filters.batchId}` : ''}`} size="sm">Record attendance</ButtonLink>} />
             } />
           </Card>
         </Refreshing>

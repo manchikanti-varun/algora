@@ -6,6 +6,7 @@ import { useApi, useDebounced } from '@/hooks/useApi';
 import { readRecent } from '@/hooks/useRecent';
 import { qs } from '@/lib/api';
 import { cx, Modal } from '@/components/ui';
+import { useStaffBase } from '@/hooks/useStaffBase';
 
 type Destination = { label: string; href: string; detail?: string; external?: boolean };
 type Row = Destination & { icon: ReactNode };
@@ -13,6 +14,7 @@ type SearchPage<T> = { items: T[] };
 
 /** Global search (⌘K / Ctrl K): recent records, pages and actions, then students, batches, courses and library problems. */
 export function CommandPalette({ destinations, onClose }: { destinations: Destination[]; onClose: () => void }) {
+  const staffBase = useStaffBase();
   const [input, setInput] = useState('');
   const [active, setActive] = useState(0);
   const router = useRouter();
@@ -24,7 +26,10 @@ export function CommandPalette({ destinations, onClose }: { destinations: Destin
   const batches = useApi<SearchPage<{ _id: string; name: string; college?: string }>>(params && '/batches' + params);
   const courses = useApi<SearchPage<{ _id: string; title: string }>>(params && '/courses' + params);
   const problems = useApi<SearchPage<{ title: string; url: string; problemNumber?: number }>>(params && '/problem-library' + params);
-  const [recent] = useState(readRecent);
+  // Recent records are stored with their URL. Keep only this area's, and carry over entries saved before the /manage move.
+  const [recent] = useState(() => readRecent()
+    .map((r) => ({ ...r, href: r.href.startsWith('/manage/') ? staffBase + r.href.slice('/manage'.length) : r.href }))
+    .filter((r) => r.href.startsWith(`${staffBase}/`)));
   const term = input.trim().toLowerCase();
   const sections = useMemo(() => {
     const out: { title: string; rows: Row[] }[] = [];
@@ -32,14 +37,14 @@ export function CommandPalette({ destinations, onClose }: { destinations: Destin
     out.push({ title: 'Pages and actions', rows: destinations.filter((d) => d.label.toLowerCase().includes(term)).map((d) => ({ ...d, icon: <Zap size={15} aria-hidden /> })) });
     if (ready) {
       out.push(
-        { title: 'Students', rows: (students.data?.items ?? []).map((i) => ({ label: i.fullName, detail: i.rollNumber, href: '/manage/students/' + i._id, icon: <GraduationCap size={15} aria-hidden /> })) },
-        { title: 'Batches', rows: (batches.data?.items ?? []).map((i) => ({ label: i.name, detail: i.college, href: '/manage/batches/' + i._id, icon: <UsersRound size={15} aria-hidden /> })) },
-        { title: 'Courses', rows: (courses.data?.items ?? []).map((i) => ({ label: i.title, href: '/manage/courses/' + i._id, icon: <BookOpen size={15} aria-hidden /> })) },
+        { title: 'Students', rows: (students.data?.items ?? []).map((i) => ({ label: i.fullName, detail: i.rollNumber, href: `${staffBase}/students/` + i._id, icon: <GraduationCap size={15} aria-hidden /> })) },
+        { title: 'Batches', rows: (batches.data?.items ?? []).map((i) => ({ label: i.name, detail: i.college, href: `${staffBase}/batches/` + i._id, icon: <UsersRound size={15} aria-hidden /> })) },
+        { title: 'Courses', rows: (courses.data?.items ?? []).map((i) => ({ label: i.title, href: `${staffBase}/courses/` + i._id, icon: <BookOpen size={15} aria-hidden /> })) },
         { title: 'Problems', rows: (problems.data?.items ?? []).map((i) => ({ label: i.title, detail: i.problemNumber ? `#${i.problemNumber}` : undefined, href: i.url, external: true, icon: <LibraryBig size={15} aria-hidden /> })) },
       );
     }
     return out.filter((s) => s.rows.length);
-  }, [term, recent, destinations, ready, students.data, batches.data, courses.data, problems.data]);
+  }, [term, recent, destinations, ready, staffBase, students.data, batches.data, courses.data, problems.data]);
   const flat = sections.flatMap((s) => s.rows);
   useEffect(() => { listRef.current?.querySelector(`[data-index="${active}"]`)?.scrollIntoView({ block: 'nearest' }); }, [active]);
   const fetching = input.trim().length >= 2 && (!ready || [students, batches, courses, problems].some((r) => r.loading));

@@ -9,11 +9,13 @@ import { errorMessage, api } from '@/lib/api';
 import {
   attendancePct, attendanceStatusLabel, fmtAttendanceDate, sessionLabel, type AttendanceStatus, type SessionDetail, type SessionRecord,
 } from '@/lib/attendance';
+import { useStaffBase } from '@/hooks/useStaffBase';
 
 const PAGE = 25;
 const SOURCE: Record<string, string> = { CSV_SCAN: 'Scanner CSV', MANUAL_CORRECTION: 'Manual correction', IMPORT_ADD: 'Added scan', IMPORT_REPLACE: 'Replacement CSV' };
 
 export default function Page() {
+  const staffBase = useStaffBase();
   const { sessionId } = useParams<{ sessionId: string }>();
   const toast = useToast();
   const confirm = useConfirm();
@@ -36,10 +38,10 @@ export default function Page() {
   const [editTime, setEditTime] = useState('');
   const [editNotes, setEditNotes] = useState('');
 
-  if (d.error) return <div className="space-y-6"><PageHeader title="Attendance session" breadcrumbs={[{ label: 'Attendance', href: '/manage/attendance' }, { label: 'Session' }]} /><ErrorState message={d.error} retry={d.reload} /></div>;
+  if (d.error) return <div className="space-y-6"><PageHeader title="Attendance session" breadcrumbs={[{ label: 'Attendance', href: `${staffBase}/attendance` }, { label: 'Session' }]} /><ErrorState message={d.error} retry={d.reload} /></div>;
   if (!d.data) return <PageSkeleton variant="detail" label="Loading session" />;
   const { session, records } = d.data;
-  const back = `/manage/batches/${session.batchId}/attendance`;
+  const back = `${staffBase}/batches/${session.batchId}/attendance`;
   const openCorrection = (r: SessionRecord) => {
     setCorrecting(r); setCorrectionStatus(r.status === 'PRESENT' ? 'ABSENT' : 'PRESENT');
     setCorrectionTime(r.scanAt ? new Date(r.scanAt).toISOString().slice(0, 16) : ''); setReason('');
@@ -67,7 +69,7 @@ export default function Page() {
       <PageHeader title={`${sessionLabel(session.sessionType)} attendance`} docTitle={`${sessionLabel(session.sessionType)} attendance · ${fmtAttendanceDate(session.attendanceDate)}`}
         meta={<StatusBadge status={session.status} />}
         subtitle={`${session.batchName ?? 'Batch'} · ${fmtAttendanceDate(session.attendanceDate)} · ${session.attendanceTime} (${session.timezone})`}
-        breadcrumbs={[{ label: 'Attendance', href: '/manage/attendance' }, { label: 'Sessions', href: '/manage/attendance/sessions' }, { label: fmtAttendanceDate(session.attendanceDate) }]}
+        breadcrumbs={[{ label: 'Attendance', href: `${staffBase}/attendance` }, { label: 'Sessions', href: `${staffBase}/attendance/sessions` }, { label: fmtAttendanceDate(session.attendanceDate) }]}
         actions={<>
           <DownloadButton path={`/attendance/export?type=session&sessionId=${session._id}&format=csv`}>CSV</DownloadButton>
           <DownloadButton path={`/attendance/export?type=session&sessionId=${session._id}&format=xlsx`}>XLSX</DownloadButton>
@@ -99,7 +101,7 @@ export default function Page() {
         <div className="lg:col-span-2">
           <Card title="Session details">
             <DescriptionList cols={3} items={[
-              { label: 'Batch', value: <Link className="text-accent-fg hover:underline" href={`/manage/batches/${session.batchId}`}>{session.batchName ?? 'Batch'}</Link> },
+              { label: 'Batch', value: <Link className="text-accent-fg hover:underline" href={`${staffBase}/batches/${session.batchId}`}>{session.batchName ?? 'Batch'}</Link> },
               { label: 'Date', value: fmtAttendanceDate(session.attendanceDate) },
               { label: 'Session', value: sessionLabel(session.sessionType) },
               { label: 'Attendance time', value: `${session.attendanceTime} (${session.timezone})` },
