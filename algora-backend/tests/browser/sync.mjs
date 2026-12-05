@@ -127,7 +127,7 @@ try {
   await step('Reloading, navigating and switching tabs never contact LeetCode', async () => {
     await mock('/solve', { username: 'asha_rao', slug: '3sum' });
     const before = (await mock('/x', {})).calls;
-    await s.page.reload(); await s.page.goto(`${FE}/student/progress`); await s.page.goto(`${FE}/student/dashboard`);
+    await s.page.reload(); await s.page.goto(`${FE}/student/leaderboard`); await s.page.goto(`${FE}/student/dashboard`);
     await s.page.evaluate(() => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' }); document.dispatchEvent(new Event('visibilitychange')); });
     await s.page.waitForTimeout(16_000);
     await s.page.evaluate(() => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' }); document.dispatchEvent(new Event('visibilitychange')); });

@@ -499,13 +499,17 @@ try {
   await step('Mobile student navigation: all destinations visible in a bottom bar, no horizontal overflow', async () => {
     const p = student.page;
     await p.setViewportSize(MOBILE);
-    for (const path of ['/student/dashboard', '/student/courses', '/student/progress', '/student/leaderboard', '/student/profile']) {
+    for (const path of ['/student/dashboard', '/student/courses', '/student/leaderboard', '/student/profile']) {
       await p.goto(`${FE}${path}`);
       await p.getByRole('heading', { level: 1 }).first().waitFor();
       await noOverflow(p, path);
     }
+    // The Progress page was removed: no nav entry, and its old URL lands on Home.
+    assert(!(await p.getByRole('link', { name: 'Progress', exact: true }).count()), 'Progress is still in the student navigation');
+    await p.goto(`${FE}/student/progress`);
+    await p.waitForURL('**/student/dashboard');
     const bar = p.getByRole('navigation', { name: 'Main' }).last();
-    for (const label of ['Home', 'My Learning', 'Progress', 'Leaderboard']) assert(await bar.getByRole('link', { name: label }).isVisible(), `${label} not visible on mobile`);
+    for (const label of ['Home', 'My Learning', 'Leaderboard', 'Attendance']) assert(await bar.getByRole('link', { name: label }).isVisible(), `${label} not visible on mobile`);
     await bar.getByRole('link', { name: 'Leaderboard' }).click();
     await p.waitForURL('**/student/leaderboard');
     await p.setViewportSize({ width: 1360, height: 900 });
@@ -689,7 +693,7 @@ try {
     const courses = await student.page.evaluate(async () => (await (await fetch('/api/v1/student/courses')).json()).items);
     const context = courses[0];
     const cases = [
-      [student.page, ['/student/courses', `/student/courses/${context.batchCourseId}`, `/student/chapters/${context.chapters[0]._id}?batchCourseId=${context.batchCourseId}`, '/student/progress', '/student/leaderboard', '/student/profile']],
+      [student.page, ['/student/courses', `/student/courses/${context.batchCourseId}`, `/student/chapters/${context.chapters[0]._id}?batchCourseId=${context.batchCourseId}`, '/student/leaderboard', '/student/profile']],
       [trainer.page, ['/manage/batches', '/manage/courses', '/manage/problem-library', '/manage/students', '/manage/requests', '/manage/analytics', '/manage/leaderboards', '/manage/reports']],
       [admin.page, ['/manage/trainers', '/manage/colleges', '/manage/settings', '/manage/integration', '/manage/audit', '/manage/batches/new']],
     ];

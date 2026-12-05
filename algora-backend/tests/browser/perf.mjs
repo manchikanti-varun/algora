@@ -117,7 +117,6 @@ try {
 
   await measure('Home', '/student/dashboard', () => p.getByText('Batch rank').waitFor());
   await measure('My Learning', '/student/courses', () => p.getByText('DSA Foundations').first().waitFor());
-  await measure('Progress', '/student/progress', () => p.getByRole('heading', { level: 1 }).waitFor());
   await measure('Leaderboard', '/student/leaderboard', () => p.getByText(/Your position/).first().waitFor());
   await measure('Profile', '/student/profile', () => p.getByText('Personal information', { exact: true }).waitFor());
 

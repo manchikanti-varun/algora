@@ -256,11 +256,6 @@ try {
     await page.goto(`${FE}/student/courses`);
     await page.getByText('3 of 5 solved').waitFor();
     assert(await page.locator('main').getByText(/\bverified\b/i).count() === 0, 'My Learning still says verified');
-    await page.goto(`${FE}/student/progress`);
-    await page.getByRole('heading', { name: 'Solved problems' }).waitFor();
-    await page.getByText('3 of 5 solved').first().waitFor();
-    await page.getByRole('columnheader', { name: 'Solved on' }).waitFor();
-    assert(await page.locator('main').getByText(/\bverified\b/i).count() === 0, 'Progress still says verified');
   });
 } finally {
   console.log(results.join('\n'));

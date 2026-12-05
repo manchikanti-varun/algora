@@ -22,7 +22,7 @@ test('rejects sign-in pages, root and API paths to avoid loops', () => {
   for (const p of ['/', '/login', '/trainer/login', '/login/', '/api/v1/auth/me', '/health']) assert.equal(safeNext(p), null, p);
 });
 test('without a role it accepts either portal', () => {
-  assert.equal(safeNext('/student/progress'), '/student/progress');
+  assert.equal(safeNext('/student/leaderboard'), '/student/leaderboard');
   assert.equal(safeNext('/manage/students'), '/manage/students');
 });
 test('loginHref keeps only a safe destination', () => {

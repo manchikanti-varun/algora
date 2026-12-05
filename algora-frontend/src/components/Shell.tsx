@@ -201,7 +201,6 @@ export function ManageShell({ nav, children }: { nav: NavSection[]; children: Re
 export const STUDENT_NAV: NavItem[] = [
   { href: '/student/dashboard', label: 'Home', icon: House },
   { href: '/student/courses', label: 'My Learning', icon: BookOpen, match: ['/student/chapters'] },
-  { href: '/student/progress', label: 'Progress', icon: ChartNoAxesCombined },
   { href: '/student/leaderboard', label: 'Leaderboard', icon: Trophy },
   { href: '/student/attendance', label: 'Attendance', icon: CalendarCheck2 },
 ];
