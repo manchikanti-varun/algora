@@ -1,5 +1,4 @@
 import Image from 'next/image';
-import { cx } from './ui';
 /*
  * CodeEdge brand images (public/brand). Each comes in a light-theme and a dark-theme version; globals.css shows the one that
  * matches the active theme (the theme menu choice, or the system setting when it is "System"). Source artwork, at full size,
@@ -18,9 +17,8 @@ function Themed({ src, width, height, alt, priority }: { src: { light: string; d
   );
 }
 /** The mark alone (square). Used where space is tight: the collapsed sidebar. `alt` is empty when a visible name is next to it. */
-export function BrandMark({ large = false, alt = '' }: { large?: boolean; alt?: string }) {
-  const size = large ? 48 : 32;
-  return <span aria-hidden={alt ? undefined : true} className={cx('inline-flex shrink-0', large ? 'size-12' : 'size-8')}><Themed src={MARK} width={size} height={size} alt={alt} /></span>;
+export function BrandMark({ size = 32, alt = '' }: { size?: number; alt?: string }) {
+  return <span aria-hidden={alt ? undefined : true} className="inline-flex shrink-0" style={{ width: size, height: size }}><Themed src={MARK} width={size} height={size} alt={alt} /></span>;
 }
 /** Mark and "CodeEdge" wordmark together, at the given height in pixels. The image carries the product name for screen readers. */
 export function BrandLogo({ height = 32, priority }: { height?: number; priority?: boolean }) {

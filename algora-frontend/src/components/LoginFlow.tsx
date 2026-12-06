@@ -108,7 +108,7 @@ export function LoginFlow({ mode, expired, next }: { mode: Portal; expired?: boo
     <main className="relative grid min-h-screen place-items-center bg-canvas px-4 pb-10 pt-16">
       <div className="absolute right-4 top-4"><ThemePicker /></div>
       <div className="w-full max-w-md">
-        <Link href="/" aria-label="CodeEdge home" className="mb-5 flex items-center justify-center"><BrandLogo height={40} priority /></Link>
+        <Link href="/" aria-label="CodeEdge home" className="mb-5 flex items-center justify-center"><BrandLogo height={56} priority /></Link>
         <div className="space-y-5 rounded-xl border border-line bg-surface p-6 shadow-panel sm:p-8">
           <div>
             <h1 className="text-2xl font-semibold tracking-tight text-fg">{step.kind === 'register' ? (mode === 'student' ? 'Create your account' : mode === 'trainer' ? 'Request trainer access' : title) : title}</h1>

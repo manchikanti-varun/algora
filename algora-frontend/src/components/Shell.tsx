@@ -59,11 +59,11 @@ const isActive = (path: string, item: NavItem, home: string) =>
 const initials = (name: string) => name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join('') || '?';
 const roleLabel = (u: SessionUser) => (u.role === 'SUPER_ADMIN' ? 'Super Admin' : u.role === 'TRAINER' ? 'Trainer' : 'Student');
 
-const Logo = ({ href, collapsed }: { href: string; collapsed?: boolean }) => (
+const Logo = ({ href, collapsed, height = 44 }: { href: string; collapsed?: boolean; height?: number }) => (
   <Link href={href} prefetch={false} aria-label="CodeEdge home" className="flex items-center">
     {/* The collapsed desktop sidebar has room for the mark only; everywhere else the full logo is shown. */}
-    <span className={cx(collapsed && 'lg:hidden')}><BrandLogo height={28} /></span>
-    {collapsed && <span className="hidden lg:inline-flex"><BrandMark /></span>}
+    <span className={cx(collapsed && 'lg:hidden')}><BrandLogo height={height} /></span>
+    {collapsed && <span className="hidden lg:inline-flex"><BrandMark size={40} /></span>}
   </Link>
 );
 
@@ -231,7 +231,7 @@ export function StudentShell({ children, aside }: { children: ReactNode; aside?:
       <a href="#main" className="sr-only z-[70] rounded-md bg-surface px-3 py-2 text-sm focus:not-sr-only focus:fixed focus:left-3 focus:top-3">Skip to content</a>
       <header className="sticky top-0 z-30 border-b border-line bg-surface backdrop-blur">
         <div className="mx-auto flex h-14 max-w-[1440px] items-center gap-2 px-4 sm:gap-6 sm:px-6 lg:px-8">
-          <Logo href={home} />
+          <Logo href={home} height={40} />
           <nav aria-label="Main" className="hidden items-center gap-1 lg:flex">
             {STUDENT_NAV.map((n) => {
               const on = isActive(path, n, home);

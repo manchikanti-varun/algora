@@ -19,7 +19,7 @@ export default function Home() {
       <div className="absolute right-4 top-4"><ThemePicker /></div>
       <div className="w-full max-w-lg">
         <div className="mb-8 text-center">
-          <h1 className="mb-1 flex justify-center"><BrandLogo height={64} priority /></h1>
+          <h1 className="mb-1 flex justify-center"><BrandLogo height={88} priority /></h1>
           <p className="mt-2 text-sm text-fg-muted">Bootcamp courses, LeetCode practice and verified progress in one place.</p>
         </div>
         <ul className="grid gap-3">
