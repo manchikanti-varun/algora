@@ -3,15 +3,33 @@ import { measureRequestPart, type RequestTimings } from '../../lib/request-timin
 import { BatchCourse, SolveEvidence, type UserDoc } from '../../models';
 import { countingSources, currentLinkWithEvidence, verifiedLinkIds } from '../leetcode/evidence.repository';
 import { linkViewFrom } from '../leetcode/links.service';
-import { studentContexts } from '../student/contexts';
+import { studentContexts, type StudentContext } from '../student/contexts';
 import { courseContent } from './course-content';
-import { batchBoard, batchCourseBoard, cachedBoard, contentFor, scopeProblems, scoreFromEvidence } from './progress.service';
+import { batchBoard, cachedBoard, contentFor, scopeProblems, scoreFromEvidence, studentBatchCourseBoard, type Board } from './progress.service';
 import { getScoring } from './scoring';
 
 /**
+ * The student-facing board of one batch-course, from the per-replica board cache. `ctx` comes from studentContexts() with
+ * { visibility: true } in the same request, so enrollment and chapter visibility were just checked and the board costs one
+ * database round trip on a miss and none on a hit. Shared by the rank and the leaderboard endpoints.
+ */
+export function studentBoard(ctx: StudentContext): Promise<Board | null> {
+  return cachedBoard(`bc:${ctx.bc._id}`, async () => {
+    const [course, scoring] = await Promise.all([courseContent(ctx.bc.courseId), getScoring()]);
+    const scope = scopeProblems([contentFor(course, (ctx.visible ?? []).map((v) => v.chapterId))]);
+    return studentBatchCourseBoard(ctx.bc.batchId, scope, scoring);
+  });
+}
+/** Unranked until at least one problem is verified: a rank with zero verified evidence would misrepresent standing. */
+export function studentRank(board: { rows: { studentId: string; rank: number; points: number }[] } | null, studentId: Types.ObjectId | string): number | null {
+  const row = board?.rows.find((x) => x.studentId === String(studentId));
+  return row && row.points > 0 ? row.rank : null;
+}
+/**
  * Student dashboard. `user` is the document requireAuth already loaded and re-validated for this request.
  * Fresh reads: enrollment + chapter visibility (one aggregate) and the current link with its countable evidence (one
- * aggregate). Shared course content, scoring and the batch-course board come from per-replica caches.
+ * aggregate), in parallel. Shared course content and scoring come from per-replica caches. The batch rank and the
+ * "continue practice" card are not part of this response: they are separate requests the page makes after it has drawn.
  */
 export async function buildDashboard(user: Pick<UserDoc, '_id' | 'sync' | 'leetcodeUsername'>, batchCourseId?: string, timings?: RequestTimings) {
   const studentId = user._id;
@@ -28,10 +46,9 @@ export async function buildDashboard(user: Pick<UserDoc, '_id' | 'sync' | 'leetc
   };
   if (!ctx) return { contexts, selected: null, sync, summary: null, chapters: [], difficulty: null };
 
-  const [course, scoring, bcBoard] = await Promise.all([
+  const [course, scoring] = await Promise.all([
     measureRequestPart(timings, 'dashboard.content', () => courseContent(ctx.bc.courseId)),
     measureRequestPart(timings, 'dashboard.scoringConfig', () => getScoring()),
-    measureRequestPart(timings, 'dashboard.batchBoard', () => cachedBoard(`bc:${ctx.bc._id}`, () => batchCourseBoard(String(ctx.bc._id)))),
   ]);
   const content = contentFor(course, (ctx.visible ?? []).map((v) => v.chapterId));
   const scope = scopeProblems([content]);
@@ -50,8 +67,6 @@ export async function buildDashboard(user: Pick<UserDoc, '_id' | 'sync' | 'leetc
       problems: c.problems.map((p) => ({ ...p, verified: score.solved.has(p.slug) })),
     };
   });
-  // Unranked until at least one problem is verified: a rank with zero verified evidence would misrepresent standing.
-  const rankIn = (b: { rows: { studentId: string; rank: number; points: number }[] } | null) => { const r = b?.rows.find((x) => x.studentId === String(studentId)); return r && r.points > 0 ? r.rank : null; };
   return {
     contexts,
     selected: { batchCourseId: String(ctx.bc._id), batchName: ctx.batchName, courseTitle: ctx.course.title },
@@ -59,7 +74,7 @@ export async function buildDashboard(user: Pick<UserDoc, '_id' | 'sync' | 'leetc
     summary: {
       accessibleProblems: scope.size, verifiedSolved: score.solved.size,
       completionPct: scope.size ? Math.round((score.solved.size / scope.size) * 1000) / 10 : null, // null when nothing is unlocked
-      points: score.points, batchRank: rankIn(bcBoard),
+      points: score.points,
       unlockedChapters: chapters.length, completedChapters: chapters.filter((c) => c.total > 0 && c.solved === c.total).length,
       scoring,
     },

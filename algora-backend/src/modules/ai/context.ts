@@ -42,10 +42,21 @@ export function studentAiAvailability(input: {
   return { allowed: true, reason: 'AVAILABLE' };
 }
 
-export async function studentProblem(user: UserDoc, batchCourseId: string, problemId: string) {
-  const context = (await studentContexts(user._id)).find(({ bc }) => String(bc._id) === batchCourseId);
+export async function studentProblem(
+  user: UserDoc, batchCourseId: string, problemId: string,
+  /** Already-loaded data from the same request (practice() reads them together with the saved row). */
+  known: { contexts?: Awaited<ReturnType<typeof studentContexts>>; mentor?: Awaited<ReturnType<typeof settings>> } = {},
+) {
+  // The enrollment check, the problem and the mentor policy are independent reads, so they run together. The problem must
+  // belong to the course of the checked enrollment, exactly as when it was looked up with that course id.
+  const [contexts, problemDoc, mentor] = await Promise.all([
+    known.contexts ?? studentContexts(user._id),
+    Problem.findOne({ _id: problemId, status: 'ACTIVE' }).lean(),
+    known.mentor ?? settings('STUDENT_MENTOR'),
+  ]);
+  const context = contexts.find(({ bc }) => String(bc._id) === batchCourseId);
   if (!context) throw notFound('Practice problem not found');
-  const problem = await Problem.findOne({ _id: problemId, courseId: context.course._id, status: 'ACTIVE' }).lean();
+  const problem = problemDoc && String(problemDoc.courseId) === String(context.course._id) ? problemDoc : null;
   if (!problem) throw notFound('Practice problem not found');
   const [chapter, visible, catalog, controls] = await Promise.all([
     Chapter.findOne({ _id: problem.chapterId, courseId: context.course._id, status: 'ACTIVE' }).lean(),
@@ -54,7 +65,6 @@ export async function studentProblem(user: UserDoc, batchCourseId: string, probl
     AiBatch.findById(String(context.bc.batchId)).lean(),
   ]);
   if (!chapter || !visible) throw notFound('Practice problem not found');
-  const mentor = await settings('STUDENT_MENTOR');
   // `access` is policy only. `allowed` also needs a working provider. Published hints are served on `access` alone.
   const access = visible.studentAiEnabled === true && !!catalog && mentor.enabled && batchAiAvailable(controls, String(context.course._id));
   const allowed = access && await configuredProvider('STUDENT_MENTOR', mentor);
@@ -67,11 +77,13 @@ export async function studentProblem(user: UserDoc, batchCourseId: string, probl
 }
 
 export async function practice(user: UserDoc) {
-  const saved = await AiPractice.findById(String(user._id)).lean();
+  // The saved problem, the student's courses and the mentor policy do not depend on each other: one round trip, not three.
+  const [saved, contexts, mentor] = await Promise.all([AiPractice.findById(String(user._id)).lean(), studentContexts(user._id), settings('STUDENT_MENTOR')]);
   if (!saved?.batchCourseId || !saved.problemId) return null;
   try {
-    const problem = await studentProblem(user, saved.batchCourseId, saved.problemId);
-    return { ...problem, allowed: problem.allowed && (await settings('STUDENT_MENTOR')).enabled, batchCourseId: saved.batchCourseId };
+    // `allowed` already requires the mentor to be enabled, so no further policy read is needed.
+    const problem = await studentProblem(user, saved.batchCourseId, saved.problemId, { contexts, mentor });
+    return { ...problem, batchCourseId: saved.batchCourseId };
   }
   catch (error) {
     if (!(error instanceof Error && 'status' in error && error.status === 404)) throw error;

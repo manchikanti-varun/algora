@@ -5,11 +5,12 @@ import { Badge, ButtonLink, Card, Popover, DifficultyBadge, EmptyState, ErrorSta
 import { ContextPicker } from '@/components/student/ContextPicker';
 import { ProgressNotices, ProgressStatusLine } from '@/components/student/SyncProvider';
 import { SolveBadge, solvedCount } from '@/components/student/SolveStatus';
-import { useStudentDashboard } from '@/components/student/useContextChoice';
+import { useDashboardExtras, useStudentDashboard } from '@/components/student/useContextChoice';
 import { useAuth } from '@/lib/auth';
 export default function Page() {
   const { user } = useAuth();
   const { data, error, reload, selectedId, choose } = useStudentDashboard();
+  const { batchRank, previousPractice } = useDashboardExtras(data);
   const first = user?.fullName.split(' ')[0];
   const title = first ? `Welcome back, ${first}` : 'Welcome back';
   if (error) return <ErrorState message={error} retry={reload} />;
@@ -23,11 +24,11 @@ export default function Page() {
       <PageHeader title={title} docTitle="Home" subtitle={data.selected ? `${data.selected.courseTitle} · ${data.selected.batchName}` : undefined}
         actions={<ContextPicker contexts={data.contexts} value={selectedId} onChange={choose} />} />
       <ProgressNotices />
-      {data.previousPractice && <Card title="Continue practice" description={`${data.previousPractice.course} · ${data.previousPractice.chapter}`}>
-        <p className="mb-3 font-medium">{data.previousPractice.title} <DifficultyBadge d={data.previousPractice.difficulty} /></p>
+      {previousPractice && <Card title="Continue practice" description={`${previousPractice.course} · ${previousPractice.chapter}`}>
+        <p className="mb-3 font-medium">{previousPractice.title} <DifficultyBadge d={previousPractice.difficulty} /></p>
         <div className="flex flex-wrap gap-2">
-          <ButtonLink external variant="secondary" href={data.previousPractice.url}>Continue on LeetCode</ButtonLink>
-          {data.previousPractice.allowed && <ButtonLink variant="ghost" href={`/student/chapters/${data.previousPractice.chapterId}?batchCourseId=${data.previousPractice.batchCourseId}&ai=${data.previousPractice.problemId}`}>Ask AI</ButtonLink>}
+          <ButtonLink external variant="secondary" href={previousPractice.url}>Continue on LeetCode</ButtonLink>
+          {previousPractice.allowed && <ButtonLink variant="ghost" href={`/student/chapters/${previousPractice.chapterId}?batchCourseId=${previousPractice.batchCourseId}&ai=${previousPractice.problemId}`}>Ask AI</ButtonLink>}
         </div>
       </Card>}
       {!s || !bc ? (
@@ -69,8 +70,8 @@ export default function Page() {
             <StatCard label="Solved problems" icon={<CircleCheck size={16} />} value={`${s.verifiedSolved} / ${s.accessibleProblems}`} tone="good" />
             <StatCard label="Completion" icon={<Target size={16} />} value={s.completionPct === null ? '—' : `${s.completionPct}%`} hint={s.completionPct === null ? 'No chapters visible yet' : undefined} />
             <StatCard label="Points" icon={<Zap size={16} />} value={s.points} hint={<Popover label="Scoring rules" button="Scoring rules" size="xs"><p className="p-3">Easy {s.scoring.EASY} · Medium {s.scoring.MEDIUM} · Hard {s.scoring.HARD} points per solved problem</p></Popover>} />
-            <StatCard label="Batch rank" icon={<Trophy size={16} />} value={s.batchRank ? `#${s.batchRank}` : 'Unranked'} href="/student/leaderboard"
-              hint={s.batchRank ? 'View leaderboard' : 'After your first solved problem'} />
+            <StatCard label="Batch rank" icon={<Trophy size={16} />} value={batchRank === undefined ? '…' : batchRank ? `#${batchRank}` : 'Unranked'} href="/student/leaderboard"
+              hint={batchRank === undefined ? 'Loading your position' : batchRank ? 'View leaderboard' : 'After your first solved problem'} />
           </Grid>
           <Card title="Chapters" description={`${s.completedChapters} of ${s.unlockedChapters} complete`} flush>
             {!data.chapters.length ? <EmptyState compact title="No chapters yet" body="Your trainer makes chapters visible as the course goes on." /> : (

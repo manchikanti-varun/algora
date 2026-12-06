@@ -2,7 +2,7 @@ import type { Request } from 'express';
 import { Types, type ClientSession } from 'mongoose';
 import { AppError, badRequest, conflict, notFound } from '../../lib/errors';
 import { maybeTransaction } from '../../lib/lease';
-import { AttendanceRecord, AttendanceSession, Batch, Enrollment, User, type UserDoc } from '../../models';
+import { AttendanceRecord, AttendanceSession, Batch, College, Enrollment, User, type UserDoc } from '../../models';
 import { loadBatchFor, trainerBatchIds } from '../access';
 import { audit } from '../audit/audit';
 import {
@@ -619,25 +619,34 @@ export interface StudentAttendanceFilters { batchId?: string; from?: string; to?
 
 /** Summary + history for one student, computed from finalized records only. */
 export async function studentAttendanceData(studentId: string, f: StudentAttendanceFilters) {
-  const student = await User.findOne({ _id: studentId, role: 'STUDENT' }, 'fullName rollNumber collegeId status').populate('collegeId', 'name').lean();
-  if (!student) throw notFound('Student not found');
   const base: Record<string, unknown> = { studentId: new Types.ObjectId(studentId), sessionStatus: 'FINALIZED' };
   if (f.batchId) base.batchId = new Types.ObjectId(f.batchId);
   if (f.from || f.to) base.attendanceDate = { ...(f.from ? { $gte: f.from } : {}), ...(f.to ? { $lte: f.to } : {}) };
-  const typeMatch = { ...base, ...(f.sessionType ? { sessionType: f.sessionType } : {}) };
-  const [totals] = await AttendanceRecord.aggregate([
-    { $match: typeMatch },
-    { $group: { _id: null, eligible: { $sum: 1 }, present: { $sum: { $cond: [{ $eq: ['$status', 'PRESENT'] }, 1, 0] } } } },
+  // Every query below only needs the student id and the filters, so they run together instead of one after another. The
+  // totals are the per-session-type counts added up (limited to one type when the caller filtered by type), so one grouping
+  // query answers both. Enrollments are joined to their batch names in the same query.
+  const [[student], byType, history, enrollments] = await Promise.all([
+    User.aggregate<{ _id: Types.ObjectId; fullName: string; rollNumber?: string; collegeId?: Types.ObjectId; collegeName?: string }>([
+      { $match: { _id: new Types.ObjectId(studentId), role: 'STUDENT' } },
+      { $lookup: { from: College.collection.name, localField: 'collegeId', foreignField: '_id', as: 'college', pipeline: [{ $project: { name: 1 } }] } },
+      { $project: { fullName: 1, rollNumber: 1, collegeId: 1, collegeName: { $first: '$college.name' } } },
+    ]),
+    AttendanceRecord.aggregate<{ _id: string; eligible: number; present: number }>([
+      { $match: base },
+      { $group: { _id: '$sessionType', eligible: { $sum: 1 }, present: { $sum: { $cond: [{ $eq: ['$status', 'PRESENT'] }, 1, 0] } } } },
+    ]),
+    AttendanceRecord.find({ ...base, ...(f.status ? { status: f.status } : {}) })
+      .sort({ attendanceDate: -1, sessionType: 1 }).limit(500)
+      .select('attendanceDate sessionType status scanAt batchId rollNumber studentName collegeName markingSource').lean(),
+    Enrollment.aggregate<{ batchId: Types.ObjectId; name?: string }>([
+      { $match: { studentId: new Types.ObjectId(studentId), status: 'ACTIVE' } },
+      { $lookup: { from: Batch.collection.name, localField: 'batchId', foreignField: '_id', as: 'batch', pipeline: [{ $project: { name: 1 } }] } },
+      { $project: { _id: 0, batchId: 1, name: { $first: '$batch.name' } } },
+    ]),
   ]);
-  const byType = await AttendanceRecord.aggregate([
-    { $match: base },
-    { $group: { _id: '$sessionType', eligible: { $sum: 1 }, present: { $sum: { $cond: [{ $eq: ['$status', 'PRESENT'] }, 1, 0] } } } },
-  ]);
-  const history = await AttendanceRecord.find({ ...base, ...(f.status ? { status: f.status } : {}) })
-    .sort({ attendanceDate: -1, sessionType: 1 }).limit(500)
-    .select('attendanceDate sessionType status scanAt batchId rollNumber studentName collegeName markingSource').lean();
-  const enrollments = await Enrollment.find({ studentId, status: 'ACTIVE' }, 'batchId enrolledAt').lean();
-  const batches = await Batch.find({ _id: { $in: enrollments.map((e) => e.batchId) } }, 'name').lean();
+  if (!student) throw notFound('Student not found');
+  const counted = f.sessionType ? byType.filter((t) => t._id === f.sessionType) : byType;
+  const totals = counted.length ? { eligible: counted.reduce((n, t) => n + t.eligible, 0), present: counted.reduce((n, t) => n + t.present, 0) } : undefined;
   const morning = byType.find((t) => t._id === 'MORNING');
   const afternoon = byType.find((t) => t._id === 'AFTERNOON');
   const eligible = totals?.eligible ?? 0;
@@ -645,8 +654,8 @@ export async function studentAttendanceData(studentId: string, f: StudentAttenda
   return {
     student: {
       _id: student._id, fullName: student.fullName, rollNumber: student.rollNumber,
-      college: (student.collegeId as any)?.name ?? null, collegeId: (student.collegeId as any)?._id ?? null,
-      batches: enrollments.map((e) => ({ batchId: e.batchId, name: batches.find((b) => String(b._id) === String(e.batchId))?.name ?? 'Batch' })),
+      college: student.collegeName ?? null, collegeId: student.collegeId ?? null,
+      batches: enrollments.map((e) => ({ batchId: e.batchId, name: e.name ?? 'Batch' })),
     },
     summary: {
       eligible, present, absent: Math.max(0, eligible - present), percentage: percent(present, eligible),

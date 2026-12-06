@@ -126,8 +126,9 @@ describe('student browsing MongoDB operations', () => {
     if (process.env.STUDENT_OPS_DETAIL) console.log(JSON.stringify(report.cold.detail, null, 1), JSON.stringify(report.warm.detail, null, 1));
     process.env.ALGORA_BOARD_CACHE = 'off';
     // Ceiling for the warm path; raise it only with a new measurement.
-    expect(warm.counts).toEqual({ dashboard: 4, courses: 3, chapter: 4, leaderboard: 2 });
-    expect(warm.weighted).toBeLessThanOrEqual(4);
+    // The dashboard no longer reads the "continue practice" row (its own request) and the rank is a separate request too.
+    expect(warm.counts).toEqual({ dashboard: 3, courses: 3, chapter: 4, leaderboard: 2 });
+    expect(warm.weighted).toBeLessThanOrEqual(3.5);
   });
 
   // Writes made directly on the collection bypass this process's model hooks, which is what a change handled by the

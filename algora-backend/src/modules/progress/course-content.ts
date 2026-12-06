@@ -36,22 +36,30 @@ export function courseContent(courseId: Types.ObjectId | string): Promise<Course
 }
 
 async function loadCourseContent(courseId: Types.ObjectId | string): Promise<CourseContent> {
-  const chapters = await Chapter.find({ courseId, status: 'ACTIVE' }, '_id title order description').sort({ order: 1, _id: 1 }).lean();
-  const problems = chapters.length ? await Problem.find(
-    { chapterId: { $in: chapters.map((chapter) => chapter._id) }, status: 'ACTIVE' },
-    'chapterId title url slug difficulty order catalogId',
-  ).sort({ order: 1, _id: 1 }).lean() : [];
+  // Round trip 1: chapters and problems together. Problems carry their course id, so they do not wait for the chapter list;
+  // a problem counts only if its chapter is an ACTIVE chapter of this course, exactly as before.
+  const [chapters, courseProblems] = await Promise.all([
+    Chapter.find({ courseId, status: 'ACTIVE' }, '_id title order description').sort({ order: 1, _id: 1 }).lean(),
+    Problem.find({ courseId, status: 'ACTIVE' }, 'chapterId title url slug difficulty order catalogId').sort({ order: 1, _id: 1 }).lean(),
+  ]);
+  const activeChapters = new Set(chapters.map((chapter) => String(chapter._id)));
+  const problems = courseProblems.filter((p) => activeChapters.has(String(p.chapterId)));
+  // Round trip 2: catalog rows by link and, for problems without a link, by slug, in one query.
   const linkedIds = [...new Set(problems.filter((p) => p.catalogId).map((p) => String(p.catalogId)))];
-  const linked = linkedIds.length
-    ? await CatalogProblem.find({ _id: { $in: linkedIds } }, 'problemNumber topics').lean()
+  const unlinkedSlugs = [...new Set(problems.filter((p) => !p.catalogId).map((p) => p.slug))];
+  const found = linkedIds.length || unlinkedSlugs.length
+    ? await CatalogProblem.find({ $or: [
+      ...(linkedIds.length ? [{ _id: { $in: linkedIds } }] : []),
+      ...(unlinkedSlugs.length ? [{ platform: 'leetcode', slug: { $in: unlinkedSlugs } }] : []),
+    ] }, 'platform slug problemNumber topics').lean()
     : [];
-  const linkedById = new Map(linked.map((item) => [String(item._id), item]));
-  // A problem without a (resolvable) catalog link is matched by slug, as the chapter page always did.
-  const unlinkedSlugs = [...new Set(problems.filter((p) => !p.catalogId || !linkedById.has(String(p.catalogId))).map((p) => p.slug))];
-  const bySlug = unlinkedSlugs.length
-    ? new Map((await CatalogProblem.find({ platform: 'leetcode', slug: { $in: unlinkedSlugs } }, 'slug problemNumber topics').lean())
-      .map((item) => [item.slug, item]))
-    : new Map();
+  const linkedById = new Map(found.map((item) => [String(item._id), item]));
+  const bySlug = new Map(found.filter((item) => item.platform === 'leetcode').map((item) => [item.slug, item]));
+  // A problem whose link no longer resolves is matched by slug, as the chapter page always did. Rare, so a third round trip.
+  const dangling = [...new Set(problems.filter((p) => p.catalogId && !linkedById.has(String(p.catalogId)) && !bySlug.has(p.slug)).map((p) => p.slug))];
+  if (dangling.length) {
+    for (const item of await CatalogProblem.find({ platform: 'leetcode', slug: { $in: dangling } }, 'platform slug problemNumber topics').lean()) bySlug.set(item.slug, item);
+  }
   const problemsByChapter = new Map<string, CachedProblem[]>();
   for (const p of problems) {
     const metadata = (p.catalogId && linkedById.get(String(p.catalogId))) || bySlug.get(p.slug);

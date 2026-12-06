@@ -13,12 +13,22 @@ import { reconcileSuperAdmin } from './modules/auth/superAdmin';
 process.on('unhandledRejection', (reason) => { log.error('unhandled promise rejection', { error: reason }); });
 process.on('uncaughtException', (err) => { log.error('uncaught exception, exiting', { error: err }); process.exit(1); });
 
+/** A positive integer from the environment, or the default when unset or invalid. */
+function poolSize(name: string, fallback: number) {
+  const n = Number(process.env[name]);
+  return Number.isInteger(n) && n >= 10 && n <= 500 ? n : fallback;
+}
 async function main() {
   // Atlas is in Mumbai and the API in Singapore, so a new TLS + SCRAM connection costs roughly 0.8-0.9 s. The driver defaults
   // (minPoolSize 0, maxConnecting 2) made bursts of parallel queries queue behind slow connection set-up. Keep a warm floor
-  // and let the pool grow faster; the 20-connection ceiling per replica is unchanged.
+  // and let the pool grow faster.
+  // One connection runs one command at a time, so with a ~70 ms round trip a replica can only finish about
+  // maxPoolSize / 0.07 commands per second and the rest wait in the pool queue. The old 20-connection ceiling was chosen for the
+  // Free cluster (500 connections for everything). Atlas M10 allows 1500, so the default is 50 per replica (100 for two
+  // replicas); MONGODB_MAX_POOL_SIZE overrides it (10-500).
+  const maxPoolSize = poolSize('MONGODB_MAX_POOL_SIZE', 50);
   await mongoose.connect(env.MONGODB_URI, {
-    maxPoolSize: 20, minPoolSize: 10, maxConnecting: 6, serverSelectionTimeoutMS: 10_000, monitorCommands: true,
+    maxPoolSize, minPoolSize: Math.min(20, maxPoolSize), maxConnecting: 6, serverSelectionTimeoutMS: 10_000, monitorCommands: true,
   });
   const mongoClient = mongoose.connection.getClient();
   observeMongoPool(mongoClient);

@@ -1,6 +1,7 @@
-import type { Types } from 'mongoose';
+import { Types, type PipelineStage } from 'mongoose';
+import { createMemo } from '../../lib/memo';
 import { measureRequestPart, type RequestTimings } from '../../lib/request-timings';
-import { BatchChapterAccess, BatchCourse, Batch, Enrollment, SolveEvidence, User } from '../../models';
+import { BatchChapterAccess, BatchCourse, Batch, COUNTING_LINK_STATUSES, Enrollment, LeetcodeLink, SolveEvidence, User } from '../../models';
 import { countingSources, verifiedLinkIds } from '../leetcode/evidence.repository';
 import { getScoring, type Scoring } from './scoring';
 import { courseContent, type CourseContent } from './course-content';
@@ -99,9 +100,12 @@ export interface Board { scope: { type: 'BATCH_COURSE' | 'COURSE' | 'BATCH'; pro
 export async function buildBoard(type: Board['scope']['type'], studentIds: Types.ObjectId[], scope: Map<string, ScopeProblem>, extra: { batches?: number; note?: string } = {}, includeRoll = false): Promise<Board> {
   const ids = [...new Map(studentIds.map((i) => [String(i), i])).values()];
   const [scores, users] = await Promise.all([scoreStudents(ids, scope), User.find({ _id: { $in: ids }, status: 'ACTIVE' }, 'fullName rollNumber sync').lean()]);
-  const sorted = users
-    .map((u) => ({ u, s: scores.get(String(u._id))! }))
-    .sort((a, b) => b.s.points - a.s.points || b.s.solved.size - a.s.solved.size || (a.u.rollNumber ?? '').localeCompare(b.u.rollNumber ?? ''));
+  return rankBoard(type, users.map((u) => ({ u, s: scores.get(String(u._id))! })), scope, extra, includeRoll);
+}
+interface BoardEntry { u: { _id: unknown; fullName: string; rollNumber?: string | null; sync?: { lastSuccessAt?: Date | null; status?: string | null } | null }; s: StudentScore }
+/** Orders students and assigns competition ranks. Shared by every way of building a board so they cannot disagree. */
+function rankBoard(type: Board['scope']['type'], entries: BoardEntry[], scope: Map<string, ScopeProblem>, extra: { batches?: number; note?: string }, includeRoll: boolean): Board {
+  const sorted = entries.sort((a, b) => b.s.points - a.s.points || b.s.solved.size - a.s.solved.size || (a.u.rollNumber ?? '').localeCompare(b.u.rollNumber ?? ''));
   const rows: BoardRow[] = [];
   sorted.forEach(({ u, s }, i) => {
     const rank = i > 0 && rows[i - 1].points === s.points ? rows[i - 1].rank : i + 1;
@@ -113,7 +117,50 @@ export async function buildBoard(type: Board['scope']['type'], studentIds: Types
   });
   return { scope: { type, problems: scope.size, students: rows.length, ...extra }, rows };
 }
-
+/**
+ * The student-facing batch-course board in ONE database round trip. The caller has already checked enrollment and read the
+ * visible chapters (studentContexts), so this skips re-reading the assignment, the visibility rows and the course content,
+ * and joins enrollments, students, their current consented link and that link's countable evidence in a single aggregate.
+ * Same rules as scoreStudents(): VERIFIED evidence from a counting source, on the student's current consented link, inside
+ * the scope slugs; each problem counts once. Management pages keep using batchCourseBoard().
+ */
+export async function studentBatchCourseBoard(batchId: Types.ObjectId | string, scope: Map<string, ScopeProblem>, scoring?: Scoring): Promise<Board> {
+  const sc = scoring ?? (await getScoring());
+  const slugs = [...scope.keys()];
+  const rows = await Enrollment.aggregate<{ u: BoardEntry['u']; evidence: { slug: string; lastVerifiedAt?: Date | null }[] }>(boardPipeline(batchId, slugs));
+  const entries = rows.map(({ u, evidence }) => {
+    const s: StudentScore = { studentId: String(u._id), solved: new Set(), easy: 0, medium: 0, hard: 0, points: 0, lastVerifiedAt: null };
+    for (const e of evidence) addEvidence(s, e, scope, sc);
+    return { u, s };
+  });
+  return rankBoard('BATCH_COURSE', entries, scope, {}, false);
+}
+/** The studentBatchCourseBoard() pipeline (exported for explain() checks). */
+export function boardPipeline(batchId: Types.ObjectId | string, slugs: string[]): PipelineStage[] {
+  return [
+    { $match: { batchId: new Types.ObjectId(String(batchId)), status: 'ACTIVE' } },
+    { $lookup: {
+      from: User.collection.name, localField: 'studentId', foreignField: '_id', as: 'u',
+      pipeline: [{ $match: { status: 'ACTIVE' } }, { $project: { fullName: 1, rollNumber: 1, 'sync.lastSuccessAt': 1, 'sync.status': 1 } }],
+    } },
+    { $unwind: '$u' },
+    ...(slugs.length ? [
+      { $lookup: {
+        from: LeetcodeLink.collection.name, localField: 'studentId', foreignField: 'studentId', as: 'link',
+        pipeline: [{ $match: { isCurrent: true, status: { $in: [...COUNTING_LINK_STATUSES] }, consentedAt: { $type: 'date' } } }, { $project: { _id: 1 } }],
+      } },
+      { $lookup: {
+        from: SolveEvidence.collection.name, let: { links: '$link._id' }, localField: 'studentId', foreignField: 'studentId', as: 'evidence',
+        pipeline: [
+          // A student without a current consented link has no countable evidence (legacy rows without a linkId never match).
+          { $match: { status: 'VERIFIED', source: { $in: countingSources() }, slug: { $in: slugs }, $expr: { $and: [{ $gt: [{ $size: '$$links' }, 0] }, { $in: ['$linkId', '$$links'] }] } } },
+          { $project: { _id: 0, slug: 1, lastVerifiedAt: 1 } },
+        ],
+      } },
+    ] as PipelineStage[] : [{ $addFields: { evidence: [] } }]),
+    { $project: { _id: 0, u: 1, evidence: 1 } },
+  ];
+}
 async function enrolledIn(batchIds: (Types.ObjectId | string)[]) {
   return Enrollment.distinct('studentId', { batchId: { $in: batchIds }, status: 'ACTIVE' });
 }
@@ -159,19 +206,17 @@ export async function batchBoard(batchId: string, includeRoll = false): Promise<
 export function paginate<T>(rows: T[], page: number, pageSize: number) { return rows.slice((page - 1) * pageSize, page * pageSize); }
 
 /**
- * Leaderboards are recomputed from evidence on demand. Under load every dashboard asks for the same 1-2 boards, so results are
- * memoised in-process for a few seconds. Staleness is bounded by BOARD_TTL_MS; a successful sync that adds evidence clears it
- * on the instance that ran the sync.
+ * Leaderboards are recomputed from evidence on demand. Under load every dashboard and leaderboard visit asks for the same
+ * 1-2 boards, so results are kept in-process for BOARD_TTL_MS. While traffic continues the entry is refreshed in the
+ * background from BOARD_REFRESH_AHEAD_MS on, so a visitor never waits for a recompute and no board served is older than the
+ * TTL. A successful sync that adds evidence clears it on the instance that ran the sync (clearBoardCache); another replica
+ * shows the previous ranking for at most BOARD_TTL_MS.
  */
 const BOARD_TTL_MS = 10_000;
-const boardCache = new Map<string, { at: number; p: Promise<Board | null> }>();
+const BOARD_REFRESH_AHEAD_MS = 4_000;
+const boards = createMemo<Board | null>(BOARD_TTL_MS, 2000, { refreshAheadMs: BOARD_REFRESH_AHEAD_MS });
 export function cachedBoard(key: string, fn: () => Promise<Board | null>): Promise<Board | null> {
   if (process.env.ALGORA_BOARD_CACHE === 'off') return fn();
-  const hit = boardCache.get(key);
-  if (hit && Date.now() - hit.at < BOARD_TTL_MS) return hit.p;
-  const p = fn().catch((e) => { boardCache.delete(key); throw e; });
-  boardCache.set(key, { at: Date.now(), p });
-  if (boardCache.size > 2000) boardCache.delete(boardCache.keys().next().value!);
-  return p;
+  return boards.get(key, fn);
 }
-export const clearBoardCache = () => boardCache.clear();
+export const clearBoardCache = () => boards.clear();

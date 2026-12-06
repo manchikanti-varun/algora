@@ -9,6 +9,7 @@ import {
   Batch, BatchChapterAccess, BatchCourse, Chapter, Course, Enrollment, LoadTestRun, Problem, User,
 } from '../../models';
 import { clearBoardCache } from '../progress/progress.service';
+import { loadSettings } from '../leetcode/integration-settings';
 import { signSession } from '../auth/session';
 
 const LEASE_KEY = 'production-capacity-test';
@@ -99,11 +100,27 @@ const emptyMetrics = (): Metrics => ({
   rateCapLimitRps: MAX_REQUESTS_PER_SECOND, rateCapWaitP95Ms: null, rateCapWaitMaxMs: null, rateCapWaitTotalSec: 0, rateCapDelayedRequests: 0,
 });
 
-function externalTargetUrl() {
-  const raw = env.LOAD_TEST_EXTERNAL_API_URL;
-  if (!raw) throw conflict('External capacity-test URL is not configured', 'LOAD_TEST_EXTERNAL_TARGET_UNAVAILABLE');
-  if (env.LEETCODE_SYNC_ENABLED) {
-    throw conflict('Disable LeetCode synchronization before starting external browsing tests', 'LOAD_TEST_SYNC_ENABLED');
+/**
+ * The public API URL of this Railway service. LOAD_TEST_EXTERNAL_API_URL overrides it; otherwise it comes from the domain
+ * Railway provides, so no variable has to be set for a test. Only this service's own domain is ever accepted (see below).
+ */
+function externalUrl() {
+  if (env.LOAD_TEST_EXTERNAL_API_URL) return env.LOAD_TEST_EXTERNAL_API_URL;
+  const domain = process.env.RAILWAY_PUBLIC_DOMAIN;
+  return env.isProd && domain ? `https://${domain}/api/v1` : undefined;
+}
+/**
+ * LeetCode synchronization must be inactive during a browsing test: switched off in the environment, or paused by the Super
+ * Admin (LeetCode & Integrations → Pause synchronization). The pause is a database setting, so it needs no redeploy.
+ */
+async function syncInactive() {
+  return !env.LEETCODE_SYNC_ENABLED || (await loadSettings(true)).paused;
+}
+async function externalTargetUrl() {
+  const raw = externalUrl();
+  if (!raw) throw conflict('External capacity tests need the public URL of this Railway service', 'LOAD_TEST_EXTERNAL_TARGET_UNAVAILABLE');
+  if (!(await syncInactive())) {
+    throw conflict('Pause LeetCode synchronization (LeetCode & Integrations → Pause synchronization) before starting external browsing tests', 'LOAD_TEST_SYNC_ENABLED');
   }
   const target = new URL(raw);
   if (target.username || target.password || target.search || target.hash || target.pathname.replace(/\/$/, '') !== '/api/v1') {
@@ -117,15 +134,18 @@ function externalTargetUrl() {
   }
   return target.toString().replace(/\/$/, '');
 }
-
-export function externalLoadTestAvailable() {
-  if (!env.LOAD_TEST_EXTERNAL_API_URL || !env.isProd || env.LEETCODE_SYNC_ENABLED) return false;
+/** Why a public-URL test cannot start right now, or null when it can. Shown next to the traffic-target choice. */
+export async function externalLoadTestBlocker(): Promise<string | null> {
+  if (!env.isProd) return 'Public-URL tests run on the production service only.';
   try {
-    externalTargetUrl();
-    return true;
-  } catch {
-    return false;
+    await externalTargetUrl();
+    return null;
+  } catch (error) {
+    return error instanceof Error ? error.message : 'Unavailable';
   }
+}
+export async function externalLoadTestAvailable() {
+  return (await externalLoadTestBlocker()) === null;
 }
 const sleep = (ms: number, signal: AbortSignal) => new Promise<void>((resolve) => {
   if (signal.aborted || ms <= 0) return resolve();
@@ -373,7 +393,7 @@ export async function beginProductionLoadTest(options: StartOptions) {
     throw conflict('Capacity-test bounds exceed the production safety limits', 'LOAD_TEST_LIMIT_EXCEEDED');
   }
   const targetBaseUrl = targetMode === 'external'
-    ? externalTargetUrl()
+    ? await externalTargetUrl()
     : `http://127.0.0.1:${options.port}/api/v1`;
   const warmupMs = targetMode === 'external' ? EXTERNAL_WARMUP_MS : 0;
   const warmupStudents = targetMode === 'external' ? Math.min(maxStudents, EXTERNAL_WARMUP_STUDENTS) : 0;

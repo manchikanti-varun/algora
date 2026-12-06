@@ -26,3 +26,22 @@ export function useStudentDashboard() {
   const reload = () => { void (retry ? fallback : first).reload(); };
   return { data: src.data, error: src.error, loading: src.loading, reload, selectedId: src.data?.selected?.batchCourseId, choose };
 }
+
+/**
+ * Secondary dashboard data. The batch rank and the "continue practice" card are separate requests that start once the page
+ * content has arrived. They are small cards, so waiting one round trip for them costs little, and when many students open the
+ * app at the same moment the content of every page is served before any of these extras, instead of competing with them.
+ * A backend that still sends them inside the dashboard response is used as is.
+ * `batchRank` is undefined while it loads, null when the student is unranked.
+ */
+export function useDashboardExtras(data: Dashboard | null) {
+  const { version } = useSync();
+  const inlineRank = data?.summary ? data.summary.batchRank : undefined;
+  const selected = data?.selected?.batchCourseId;
+  const rank = useApi<{ batchRank: number | null }>(selected && inlineRank === undefined ? `/student/rank${qs({ batchCourseId: selected, v: version })}` : null, { keep: 'rank' });
+  const practice = useApi<{ previousPractice: Dashboard['previousPractice'] }>(data && data.previousPractice === undefined ? '/student/practice' : null, { keep: 'practice' });
+  return {
+    batchRank: inlineRank !== undefined ? inlineRank : rank.data ? rank.data.batchRank : rank.error ? null : undefined,
+    previousPractice: data?.previousPractice !== undefined ? data.previousPractice : practice.data?.previousPractice ?? null,
+  };
+}

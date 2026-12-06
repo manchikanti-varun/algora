@@ -18,3 +18,6 @@ docs/poc-results/
 
 # generated load-test output
 /algora-backend/tests/load/results.json
+
+# Railway deployment notes (local only)
+algora-backend/RAILWAY.md

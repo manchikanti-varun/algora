@@ -4,7 +4,8 @@ import express from 'express';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { env } from '../src/config/env';
 import { Batch, LoadTestRun, User } from '../src/models';
-import { beginProductionLoadTest, recoverInterruptedLoadTestsIfIdle, requestLoadTestStop } from '../src/modules/admin/load-test.service';
+import { beginProductionLoadTest, externalLoadTestBlocker, recoverInterruptedLoadTestsIfIdle, requestLoadTestStop } from '../src/modules/admin/load-test.service';
+import { rawSettings, saveSettings } from '../src/modules/leetcode/integration-settings';
 import { app, login, resetDb, startDb, stopDb, tok } from './helpers';
 
 beforeAll(startDb);
@@ -162,6 +163,24 @@ describe('production capacity test', () => {
       createdBy: 'unused', port: 1234, maxStudents: 1, durationMs: 1_000, targetMode: 'external',
     })).rejects.toMatchObject({ code: 'LOAD_TEST_SYNC_ENABLED' });
     expect(await LoadTestRun.countDocuments()).toBe(0);
+  });
+  it('allows an external test once the Super Admin pauses synchronization, without changing any environment variable', async () => {
+    env.LOAD_TEST_EXTERNAL_API_URL = 'https://api.example.test/api/v1';
+    env.LEETCODE_SYNC_ENABLED = true;
+    expect(await externalLoadTestBlocker()).toMatch(/Pause LeetCode synchronization/);
+    await saveSettings({ ...(await rawSettings()), paused: true }, null);
+    expect(await externalLoadTestBlocker()).toBeNull();
+    await saveSettings({ ...(await rawSettings()), paused: false }, null);
+    expect(await externalLoadTestBlocker()).toMatch(/Pause LeetCode synchronization/);
+  });
+  it('derives the public URL from the Railway domain when no URL variable is set', async () => {
+    env.LOAD_TEST_EXTERNAL_API_URL = undefined;
+    env.LEETCODE_SYNC_ENABLED = false;
+    const domain = process.env.RAILWAY_PUBLIC_DOMAIN;
+    delete process.env.RAILWAY_PUBLIC_DOMAIN;
+    expect(await externalLoadTestBlocker()).toMatch(/public URL of this Railway service/);
+    process.env.RAILWAY_PUBLIC_DOMAIN = 'algora-api.up.railway.app';
+    try { expect(await externalLoadTestBlocker()).toBeNull(); } finally { if (domain === undefined) delete process.env.RAILWAY_PUBLIC_DOMAIN; else process.env.RAILWAY_PUBLIC_DOMAIN = domain; }
   });
   it('honors an administrator stop and cleans up created records', async () => {
     const adminLogin = await login(tok('capacity-admin', env.SUPER_ADMIN_EMAIL, 'Admin'));

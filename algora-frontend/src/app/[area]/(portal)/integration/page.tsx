@@ -264,7 +264,7 @@ function SystemHealthTab() {
   );
 }
 function CapacityTests() {
-  const data = useApi<{ runs: CapacityRun[]; externalAllowed: boolean }>('/leetcode/integration/load-tests');
+  const data = useApi<{ runs: CapacityRun[]; externalAllowed: boolean; externalBlocker?: string | null }>('/leetcode/integration/load-tests');
   const toast = useToast(); const confirm = useConfirm();
   const [busy, setBusy] = useState<string | null>(null);
   const [targetMode, setTargetMode] = useState<'local' | 'external'>('local');
@@ -324,6 +324,7 @@ function CapacityTests() {
         Read-only student browsing only, capped at 20 requests/second. The 2-second p95 and 5% error-rate checks are safety cutoffs, not an agreed latency SLA. External mode is available only with LeetCode sync disabled and the public URL of this service configured.
       </Notice>
       <Card title="Start a test" description="A single run is allowed at a time. Results are retained here after test students are removed.">
+        {!data.data.externalAllowed && data.data.externalBlocker && <p className="mb-3 text-[13px] text-fg-muted">Public API (load balanced) is not available yet: {data.data.externalBlocker}.</p>}
         <div className="mb-4 grid gap-3 sm:grid-cols-3">
           <InlineSelect label="Traffic target" value={targetMode} onChange={(v) => setTargetMode(v as 'local' | 'external')}
             options={[{ value: 'local', label: 'This API instance' }, ...(data.data.externalAllowed ? [{ value: 'external', label: 'Public API (load balanced)' }] : [])]} />

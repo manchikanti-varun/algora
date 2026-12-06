@@ -60,14 +60,17 @@ export type ManualResult =
  * The cooldown is claimed with ONE atomic update on the user document, so two tabs or instances cannot both pass; a request
  * that finds a queued/running job returns that job and does not consume the cooldown. Reloading a page never calls this.
  */
-export async function requestManualSync(studentId: string, now = new Date()): Promise<ManualResult> {
+export async function requestManualSync(studentId: string, now = new Date(), known?: { lastAttemptAt?: Date | null }): Promise<ManualResult> {
   const settings = await loadSettings();
   if (!env.LEETCODE_SYNC_ENABLED || !(await hasEligibleProvider({ ignorePause: true }))) return { kind: 'UNAVAILABLE', reason: 'DISABLED' };
   if (settings.paused) return { kind: 'UNAVAILABLE', reason: 'PAUSED' };
-  const link = await LeetcodeLink.findOne({ studentId, status: { $in: [...COUNTING_LINK_STATUSES] }, isCurrent: true, consentedAt: { $type: 'date' } }, '_id').lean();
+  // The link and any queued job are independent reads, so they are read together.
+  const [link, existing] = await Promise.all([
+    LeetcodeLink.findOne({ studentId, status: { $in: [...COUNTING_LINK_STATUSES] }, isCurrent: true, consentedAt: { $type: 'date' } }, '_id').lean(),
+    activeJob(studentId),
+  ]);
   if (!link) return { kind: 'UNAVAILABLE', reason: 'NO_LINK' };
   const pol = policy();
-  const existing = await activeJob(studentId);
   if (existing) {
     if (existing.status === 'QUEUED' && existing.trigger !== 'MANUAL') {
       // The student asked: serve them at bounded manual priority, still honouring spacing and backoff.
@@ -75,7 +78,7 @@ export async function requestManualSync(studentId: string, now = new Date()): Pr
       const e = manualEligibility(u?.sync?.lastManualRequestAt, now, pol);
       if (e.eligible) {
         const claimed = await claimManualCooldown(studentId, now, pol);
-        if (claimed) { const r = await enqueueSync(studentId, link._id, 'MANUAL', { now, runAfter: await spacedRunAfter(studentId, now, pol), requestedBy: studentId }); return { kind: 'EXISTING', job: r.job }; }
+        if (claimed) { const r = await enqueueSync(studentId, link._id, 'MANUAL', { now, runAfter: await spacedRunAfter(studentId, now, pol, known), requestedBy: studentId }); return { kind: 'EXISTING', job: r.job }; }
       }
     }
     return { kind: 'EXISTING', job: view(existing) };
@@ -96,7 +99,7 @@ export async function requestManualSync(studentId: string, now = new Date()): Pr
     const next = backoffUntil && (!cooldown.nextEligibleAt || backoffUntil > cooldown.nextEligibleAt) ? backoffUntil : cooldown.nextEligibleAt ?? now;
     return { kind: 'COOLDOWN', nextEligibleAt: next, retryAfterSec: Math.max(1, Math.ceil((next.getTime() - now.getTime()) / 1000)) };
   }
-  const { job, created } = await enqueueSync(studentId, link._id, 'MANUAL', { now, runAfter: await spacedRunAfter(studentId, now, pol), requestedBy: studentId });
+  const { job, created } = await enqueueSync(studentId, link._id, 'MANUAL', { now, runAfter: await spacedRunAfter(studentId, now, pol, known), requestedBy: studentId });
   if (!created) await User.updateOne({ _id: studentId, 'sync.lastManualRequestAt': now }, claimed.prev ? { $set: { 'sync.lastManualRequestAt': claimed.prev } } : { $unset: { 'sync.lastManualRequestAt': 1 } }); // lost a race: not charged
   return { kind: created ? 'QUEUED' : 'EXISTING', job };
 }
@@ -146,9 +149,9 @@ async function claimManualCooldown(studentId: string, now: Date, pol: PolicyConf
 }
 
 /** Shared spacing: no attempt (any trigger) starts sooner than the minimum spacing after this student's previous attempt. */
-async function spacedRunAfter(studentId: string, now: Date, pol: PolicyConfig): Promise<Date> {
-  const u = await User.findById(studentId, 'sync.lastAttemptAt').lean();
-  const last = u?.sync?.lastAttemptAt;
+async function spacedRunAfter(studentId: string, now: Date, pol: PolicyConfig, known?: { lastAttemptAt?: Date | null }): Promise<Date> {
+  // The caller usually just loaded the student (requireAuth), so their last attempt is already known: no second read.
+  const last = known ? known.lastAttemptAt : (await User.findById(studentId, 'sync.lastAttemptAt').lean())?.sync?.lastAttemptAt;
   const earliest = last ? new Date(last.getTime() + minSpacingSec(pol) * 1000) : now;
   return earliest > now ? earliest : now;
 }

@@ -19,7 +19,7 @@ import { accessSummary, registry, providerEnvEnabled } from './providers/provide
 import { availableTokens } from '../../lib/ratelimit';
 import { burstOf } from './provider-manager';
 import { linkView } from './links.service';
-import { beginProductionLoadTest, externalLoadTestAvailable, publicLoadTestRun, recoverInterruptedLoadTestsIfIdle, requestLoadTestStop, retryLoadTestCleanup } from '../admin/load-test.service';
+import { beginProductionLoadTest, externalLoadTestBlocker, publicLoadTestRun, recoverInterruptedLoadTestsIfIdle, requestLoadTestStop, retryLoadTestCleanup } from '../admin/load-test.service';
 import { systemHealth } from '../admin/system-health.service';
 
 export const leetcodeRouter = Router();
@@ -31,14 +31,20 @@ leetcodeRouter.use(requireAuth);
  * most recent jobs come from one indexed query (studentId, enqueuedAt): the newest active job, if any, is always among them,
  * and so is the latest finished one.
  */
-export async function syncView(u: Pick<UserDoc, '_id' | 'sync' | 'leetcodeUsername'>) {
-  const studentId = u._id;
-  const now = new Date();
-  const [settings, recent, link] = await Promise.all([
+type SyncUser = Pick<UserDoc, '_id' | 'sync' | 'leetcodeUsername'>;
+/** The reads a status view needs besides the student document. They do not depend on it, so they can run alongside it. */
+function syncParts(studentId: SyncUser['_id']) {
+  return Promise.all([
     loadSettings(),
     LeetcodeSyncJob.find({ studentId }, 'status trigger attempts enqueuedAt runAfter dueAt startedAt finishedAt result.newlyVerified result.status').sort({ enqueuedAt: -1 }).limit(8).lean(),
     linkView(studentId),
   ]);
+}
+export async function syncView(u: SyncUser) {
+  return composeSyncView(u, await syncParts(u._id));
+}
+async function composeSyncView(u: SyncUser, [settings, recent, link]: Awaited<ReturnType<typeof syncParts>>) {
+  const now = new Date();
   const job = recent.find((j) => j.status === 'QUEUED' || j.status === 'RUNNING') ?? null;
   const last = recent.filter((j) => j.status === 'SUCCEEDED' || j.status === 'FAILED')
     .sort((a, b) => (b.finishedAt?.getTime() ?? 0) - (a.finishedAt?.getTime() ?? 0))[0] ?? null;
@@ -69,8 +75,9 @@ export async function syncView(u: Pick<UserDoc, '_id' | 'sync' | 'leetcodeUserna
 }
 /** After a write (a manual request) the user document loaded by requireAuth is stale, so read it again. */
 export async function syncViewFresh(studentId: Types.ObjectId) {
-  const u = await User.findById(studentId, 'sync leetcodeUsername').lean();
-  return syncView(u ?? { _id: studentId, sync: undefined, leetcodeUsername: undefined } as never);
+  // The student document and the other reads are independent: one round trip instead of two.
+  const [u, parts] = await Promise.all([User.findById(studentId, 'sync leetcodeUsername').lean(), syncParts(studentId)]);
+  return composeSyncView(u ?? { _id: studentId, sync: undefined, leetcodeUsername: undefined } as never, parts);
 }
 leetcodeRouter.get('/sync-status', requireRole('STUDENT'), async (req, res) => res.json(await syncView(req.user!)));
 /**
@@ -78,7 +85,7 @@ leetcodeRouter.get('/sync-status', requireRole('STUDENT'), async (req, res) => r
  * LeetCode itself. The student is always the authenticated user: there is no student id in the request.
  */
 leetcodeRouter.post('/request-sync', requireRole('STUDENT'), async (req, res) => {
-  const r = await requestManualSync(String(req.user!._id));
+  const r = await requestManualSync(String(req.user!._id), new Date(), { lastAttemptAt: req.user!.sync?.lastAttemptAt });
   if (r.kind === 'COOLDOWN') return res.status(429).json({ reason: 'COOLDOWN', retryAfterSec: r.retryAfterSec, nextEligibleAt: r.nextEligibleAt, sync: await syncViewFresh(req.user!._id) });
   if (r.kind === 'UNAVAILABLE') {
     const message = r.reason === 'PAUSED' ? 'Synchronization is paused by the administrator' : r.reason === 'NO_LINK' ? 'Link your LeetCode account first' : 'Automatic verification is not enabled yet';
@@ -186,7 +193,8 @@ leetcodeRouter.post('/integration/sync-all', admin, async (req, res) => {
 leetcodeRouter.get('/integration/load-tests', admin, async (_req, res) => {
   await recoverInterruptedLoadTestsIfIdle();
   const runs = await LoadTestRun.find({}, '-synthetic').sort({ createdAt: -1 }).limit(10).lean();
-  res.json({ runs: runs.map(publicLoadTestRun), externalAllowed: externalLoadTestAvailable() });
+  const externalBlocker = await externalLoadTestBlocker();
+  res.json({ runs: runs.map(publicLoadTestRun), externalAllowed: externalBlocker === null, externalBlocker });
 });
 
 leetcodeRouter.post('/integration/load-tests', admin, async (req, res) => {

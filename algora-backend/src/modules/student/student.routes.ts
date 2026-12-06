@@ -2,6 +2,7 @@ import { collegeLabel } from '../colleges/registry';
 import { Router } from 'express';
 import { z } from 'zod';
 import { notFound, parse } from '../../lib/errors';
+import { log } from '../../lib/logger';
 import { measureRequestPart, type RequestTimings } from '../../lib/request-timings';
 import { objectId } from '../../lib/validate';
 import { requireAuth, requireRole } from '../../middleware/auth';
@@ -11,10 +12,10 @@ import { objectId as _oid, pagination as _pg } from '../../lib/validate';
 import { StudentRequest, User } from '../../models';
 import { audit } from '../audit/audit';
 import { getScoring } from '../progress/scoring';
-import { buildDashboard, verifiedHistory } from '../progress/dashboard';
+import { buildDashboard, studentBoard, studentRank, verifiedHistory } from '../progress/dashboard';
 import { linkView, withdrawConsent } from '../leetcode/links.service';
 import { currentLinkWithEvidence, purgeStudentLeetcodeData, submissionHistory, submissionUrl } from '../leetcode/evidence.repository';
-import { batchCourseBoard, cachedBoard, clearBoardCache, contentFor, paginate, scopeProblems } from '../progress/progress.service';
+import { clearBoardCache, contentFor, paginate, scopeProblems } from '../progress/progress.service';
 import { courseContent } from '../progress/course-content';
 import { problemDetails } from './problem-details';
 import { studentAi } from '../ai/student.routes';
@@ -36,13 +37,14 @@ const feedbackOpenIds = (ctx: { visible?: { chapterId: unknown; feedbackOpen?: b
 studentRouter.get('/courses', async (req, res) => {
   const timings: RequestTimings = {};
   res.locals.requestTimings = timings;
-  const ctxs = await measureRequestPart(timings, 'courses.contexts', () =>
-    studentContexts(req.user!._id, timings, 'courses.context', { visibility: true }));
-  if (!ctxs.length) return void res.json({ items: [] });
-  const [courses, { evidence }] = await Promise.all([
-    Promise.all(ctxs.map(({ bc }, index) => measureRequestPart(timings, `courses.content${index}`, () => courseContent(bc.courseId)))),
+  // The student's own link and evidence do not depend on which courses they have, so they are read at the same time as the
+  // enrollment check instead of after it. Nothing from them is used unless the check finds a course.
+  const [ctxs, { evidence }] = await Promise.all([
+    measureRequestPart(timings, 'courses.contexts', () => studentContexts(req.user!._id, timings, 'courses.context', { visibility: true })),
     measureRequestPart(timings, 'courses.evidence', () => currentLinkWithEvidence(req.user!._id)),
   ]);
+  if (!ctxs.length) return void res.json({ items: [] });
+  const courses = await Promise.all(ctxs.map(({ bc }, index) => measureRequestPart(timings, `courses.content${index}`, () => courseContent(bc.courseId))));
   const contents = ctxs.map((ctx, index) => contentFor(courses[index], (ctx.visible ?? []).map((v) => v.chapterId)));
   const verified = new Set(evidence.map((item) => item.slug));
   const items = ctxs.map(({ bc, course, batchName }, index) => {
@@ -67,8 +69,16 @@ studentRouter.get('/chapters/:chapterId', async (req, res) => {
   const timings: RequestTimings = {};
   res.locals.requestTimings = timings;
   // Enrollment and chapter visibility are read fresh in one aggregate; chapter and problem content is shared and cached.
-  const ctx = (await measureRequestPart(timings, 'chapter.contexts', () =>
-    studentContexts(req.user!._id, timings, 'chapter.context', { visibility: true }))).find((c) => String(c.bc._id) === batchCourseId);
+  // The student's own evidence, the scoring rules and their Ask AI history for this chapter do not depend on the enrollment
+  // check, so they are read at the same time as it. They are only used after the check passes.
+  const [contexts, { evidence }, scoring, history] = await Promise.all([
+    measureRequestPart(timings, 'chapter.contexts', () => studentContexts(req.user!._id, timings, 'chapter.context', { visibility: true })),
+    measureRequestPart(timings, 'chapter.evidence', () => currentLinkWithEvidence(req.user!._id)),
+    measureRequestPart(timings, 'chapter.scoringConfig', () => getScoring()),
+    measureRequestPart(timings, 'chapter.aiHistory', async () =>
+      AiConversation.distinct('problemId', { workload: 'STUDENT_MENTOR', userId: String(req.user!._id), batchCourseId, chapterId, expiresAt: { $gt: new Date() } })),
+  ]);
+  const ctx = contexts.find((c) => String(c.bc._id) === batchCourseId);
   if (!ctx) throw notFound('Chapter not found');
   const visibleAccess = ctx.visible ?? [];
   const visible = visibleAccess.find((access) => String(access.chapterId) === chapterId);
@@ -80,16 +90,10 @@ studentRouter.get('/chapters/:chapterId', async (req, res) => {
   const problems = content!.problemsByChapter.get(chapterId) ?? [];
   const visibleIds = new Set(visibleAccess.map((access) => String(access.chapterId)));
   const siblings = content!.chapters.filter((c) => visibleIds.has(String(c._id)));
-  const [{ evidence }, scoring, aiEnabled, history] = await Promise.all([
-    measureRequestPart(timings, 'chapter.evidence', () => currentLinkWithEvidence(req.user!._id)),
-    measureRequestPart(timings, 'chapter.scoringConfig', () => getScoring()),
-    measureRequestPart(timings, 'chapter.aiConfig', async () => visible.studentAiEnabled === true ? Promise.all([
-      settings('STUDENT_MENTOR'), AiBatch.findById(String(ctx.bc.batchId)).lean(),
-    ]).then(([mentor, controls]) =>
-      mentor.enabled && batchAiAvailable(controls, String(ctx.bc.courseId))) : false),
-    measureRequestPart(timings, 'chapter.aiHistory', async () =>
-      AiConversation.distinct('problemId', { workload: 'STUDENT_MENTOR', userId: String(req.user!._id), batchCourseId, chapterId, expiresAt: { $gt: new Date() } })),
-  ]);
+  const aiEnabled = await measureRequestPart(timings, 'chapter.aiConfig', async () => visible.studentAiEnabled === true ? Promise.all([
+    settings('STUDENT_MENTOR'), AiBatch.findById(String(ctx.bc.batchId)).lean(),
+  ]).then(([mentor, controls]) =>
+    mentor.enabled && batchAiAvailable(controls, String(ctx.bc.courseId))) : false);
   const historyIds = new Set(history.map(String));
   const ev = new Map(evidence.map((e) => [e.slug, e]));
   // Navigation only between VISIBLE chapters.
@@ -190,18 +194,41 @@ studentRouter.get('/dashboard', async (req, res) => {
   const uid = req.user!._id;
   const timings: RequestTimings = {};
   res.locals.requestTimings = timings;
-  // Throttled activity marker used by the sync scheduler. Does not trigger a sync.
+  // Throttled activity marker used by the sync scheduler. Does not trigger a sync. Nothing in the response depends on it, so
+  // the student does not wait for the write (a failure only means the scheduler sees them as active one visit later).
   const last = req.user!.sync?.lastActiveAt;
-  const [d, previousPractice] = await Promise.all([
-    buildDashboard(req.user!, batchCourseId, timings),
-    measureRequestPart(timings, 'dashboard.practice', () => practice(req.user!)),
-    !last || Date.now() - last.getTime() > 5 * 60_000
-      ? measureRequestPart(timings, 'dashboard.activityMarker', async () =>
-        User.updateOne({ _id: uid }, { $set: { 'sync.lastActiveAt': new Date() } }))
-      : Promise.resolve(),
-  ]);
+  if (!last || Date.now() - last.getTime() > 5 * 60_000) {
+    void User.updateOne({ _id: uid }, { $set: { 'sync.lastActiveAt': new Date() } }).catch((error) => log.warn('activity marker write failed', { error }));
+  }
+  const d = await buildDashboard(req.user!, batchCourseId, timings);
   if (batchCourseId && !d.selected) throw notFound('Context not found');
-  res.json({ ...d, previousPractice });
+  res.json(d);
+});
+/**
+ * Secondary dashboard data, requested by the page after the dashboard has drawn so neither delays it.
+ * Rank: from the per-replica board cache (a recompute is one database round trip). Same enrollment and visibility check as the
+ * leaderboard. Only the caller's own position is returned.
+ */
+studentRouter.get('/rank', async (req, res) => {
+  const { batchCourseId } = parse(z.object({ batchCourseId: _oid }), req.query);
+  const timings: RequestTimings = {};
+  res.locals.requestTimings = timings;
+  const ctx = (await studentContexts(req.user!._id, timings, 'rank.context', { visibility: true })).find((c) => String(c.bc._id) === batchCourseId);
+  if (!ctx) throw notFound('Context not found');
+  const board = await measureRequestPart(timings, 'rank.board', () => studentBoard(ctx));
+  res.set('Cache-Control', 'no-store');
+  res.json({ batchRank: studentRank(board, req.user!._id) });
+});
+/** The "continue practice" card: the last problem the student opened in Ask AI. Requested by the page after it has drawn. */
+studentRouter.get('/practice', async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.json({ previousPractice: await practice(req.user!) });
+});
+/** The student's courses and batches only (for pickers). The dashboard, courses and leaderboard pages each need just this. */
+studentRouter.get('/contexts', async (req, res) => {
+  const ctxs = await studentContexts(req.user!._id);
+  res.set('Cache-Control', 'no-store');
+  res.json({ contexts: ctxs.map((c) => ({ batchCourseId: String(c.bc._id), batchId: String(c.bc.batchId), batchName: c.batchName, courseId: String(c.course._id), courseTitle: c.course.title })) });
 });
 
 studentRouter.get('/progress', async (req, res) => {
@@ -218,14 +245,15 @@ studentRouter.get('/progress', async (req, res) => {
 });
 
 studentRouter.get('/leaderboard', async (req, res) => {
-  const q = parse(_pg.extend({ batchCourseId: _oid, scope: z.literal('batch-course').default('batch-course') }), req.query);
+  // Without a batchCourseId the first course is used, the same default as the dashboard, so the page can ask for its ranking
+  // at the same time as its list of courses.
+  const q = parse(_pg.extend({ batchCourseId: _oid.optional(), scope: z.literal('batch-course').default('batch-course') }), req.query);
   const timings: RequestTimings = {};
   res.locals.requestTimings = timings;
-  const ctx = (await measureRequestPart(timings, 'leaderboard.contexts', () =>
-    studentContexts(req.user!._id, timings, 'leaderboard.context'))).find((c) => String(c.bc._id) === q.batchCourseId);
+  const contexts = await measureRequestPart(timings, 'leaderboard.contexts', () => studentContexts(req.user!._id, timings, 'leaderboard.context', { visibility: true }));
+  const ctx = q.batchCourseId ? contexts.find((c) => String(c.bc._id) === q.batchCourseId) : contexts[0];
   if (!ctx) throw notFound('Context not found'); // also covers contexts the student has no access to
-  const board = await measureRequestPart(timings, 'leaderboard.board', () =>
-    cachedBoard(`bc:${q.batchCourseId}`, () => batchCourseBoard(q.batchCourseId)));
+  const board = await measureRequestPart(timings, 'leaderboard.board', () => studentBoard(ctx));
   if (!board) throw notFound('Context not found');
   const me = board.rows.find((r) => r.studentId === String(req.user!._id)) ?? null;
   const strip = (r: (typeof board.rows)[number]) => ({ ...r, studentId: undefined, isMe: r.studentId === String(req.user!._id) }); // never expose other students' ids
