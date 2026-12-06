@@ -96,3 +96,8 @@ test('links stay paths on the right site and become absolute URLs from another r
   // Role sites off: always a path, as before.
   assert.equal(homeHref('TRAINER', 'https://algora-one-wine.vercel.app', {}), '/trainer/dashboard');
 });
+test('loginHref explains why the session ended', () => {
+  assert.equal(loginHref('student', '/student/courses', 'replaced'), '/student/login?replaced=1&next=%2Fstudent%2Fcourses');
+  assert.equal(loginHref('admin', null, 'replaced'), '/admin/login?replaced=1');
+  assert.equal(loginHref('trainer', null, true), '/trainer/login?expired=1');
+});

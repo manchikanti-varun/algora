@@ -61,6 +61,12 @@ export const studentBody = (over: Record<string, unknown> = {}) => ({
   mobile: '9876543210', leetcodeUsername: 'asha_rao', leetcodeConsent: true, ...over,
 });
 
+/** Session cookie for a user, issued the way sign-in does: it becomes the account's one active session. */
+export async function sessionCookie(user: { _id: unknown }) {
+  const { claimSession } = await import('../src/modules/auth/active-session.js');
+  const { SESSION_COOKIE } = await import('../src/modules/auth/session.js');
+  return `${SESSION_COOKIE}=${await claimSession(user._id)}`;
+}
 /** Login and return an agent-like helper that carries cookie + csrf. */
 export async function login(idToken: string) {
   const res = await request(app).post('/api/v1/auth/google').set('Origin', 'http://localhost:3000').send({ idToken });

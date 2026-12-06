@@ -97,7 +97,7 @@ describe('Sessions and CSRF', () => {
     const now = Date.now();
     const clock = vi.spyOn(Date, 'now').mockReturnValue(now - 8 * 86_400_000);
     let cookie: string;
-    try { cookie = `${SESSION_COOKIE}=${signSession(a.res.body.user.id, 0)}`; }
+    try { cookie = `${SESSION_COOKIE}=${signSession(a.res.body.user.id, 0, 'expired-session')}`; }
     finally { clock.mockRestore(); }
     expect((await request(app).get('/api/v1/auth/me').set('Cookie', cookie)).status).toBe(401);
     expect((await post('/auth/google', { idToken: 'invalid-google-credential' }).set('Cookie', cookie)).status).toBe(401);

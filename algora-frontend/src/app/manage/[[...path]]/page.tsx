@@ -13,7 +13,7 @@ import { currentOrigin, go } from '@/lib/go';
  * This only decides where to send the visitor. Pages and the API still enforce access for the destination.
  */
 export default function LegacyManage() {
-  const { user, loading, signedOut, expired } = useAuth();
+  const { user, loading, signedOut, expired, replaced } = useAuth();
   const router = useRouter();
   useEffect(() => {
     if (loading) return;
@@ -22,8 +22,8 @@ export default function LegacyManage() {
       if (user.role !== 'STUDENT') go(router, portalHref(portalOf(user.role), `${legacyManageTarget(user.role, pathname)}${search}`, currentOrigin()));
       return;
     }
-    router.replace(loginHref(legacyLoginPortal(pathname), signedOut ? null : `${pathname}${search}`, expired));
-  }, [loading, user, signedOut, expired, router]);
+    router.replace(loginHref(legacyLoginPortal(pathname), signedOut ? null : `${pathname}${search}`, replaced ? 'replaced' : expired));
+  }, [loading, user, signedOut, expired, replaced, router]);
   if (user?.role === 'STUDENT') return <WrongPortal role={user.role} />;
   return <div className="mx-auto max-w-6xl p-8"><PageSkeleton /></div>;
 }

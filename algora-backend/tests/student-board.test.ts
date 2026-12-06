@@ -1,11 +1,10 @@
 import { Types } from 'mongoose';
 import request from 'supertest';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { app, collegeId, evidenceFor, resetDb, startDb, stopDb, verifiedLink } from './helpers';
+import { app, collegeId, evidenceFor, resetDb, startDb, stopDb, sessionCookie, verifiedLink } from './helpers';
 import { AttendanceRecord, AttendanceSession, Batch, BatchChapterAccess, BatchCourse, Chapter, Course, Enrollment, LeetcodeLink, Problem, SolveEvidence, User } from '../src/models';
 import { AiPractice } from '../src/models/ai';
 import { createMemo } from '../src/lib/memo';
-import { signSession } from '../src/modules/auth/session';
 import { batchCourseBoard, studentBatchCourseBoard, scopeProblems } from '../src/modules/progress/progress.service';
 import { studentAttendanceData } from '../src/modules/attendance/attendance.service';
 import { courseContent } from '../src/modules/progress/course-content';
@@ -17,7 +16,7 @@ import { contentFor } from '../src/modules/progress/progress.service';
 beforeAll(startDb);
 afterAll(stopDb);
 beforeEach(resetDb);
-const cookieOf = (u: { _id: unknown; sessionVersion?: number | null }) => `algora_session=${signSession(String(u._id), u.sessionVersion ?? 0)}`;
+const cookieOf = (u: { _id: unknown }) => sessionCookie(u);
 async function world() {
   const admin = await User.create({ googleSub: 'admin', email: 'admin@example.com', role: 'SUPER_ADMIN', fullName: 'Admin' });
   const course = await Course.create({ title: 'DSA', status: 'PUBLISHED', createdBy: admin._id });
@@ -81,19 +80,19 @@ describe('dashboard, rank, practice and contexts', () => {
     const s2 = await w.student(2, ['two-sum']);
     const problem = (await Problem.findOne({ slug: 'two-sum' }))!;
     await AiPractice.create({ _id: String(s1.u._id), batchCourseId: String(w.bc._id), problemId: String(problem._id) });
-    const dash = await request(app).get(`/api/v1/student/dashboard?batchCourseId=${w.bc._id}`).set('Cookie', cookieOf(s1.u));
+    const dash = await request(app).get(`/api/v1/student/dashboard?batchCourseId=${w.bc._id}`).set('Cookie', await cookieOf(s1.u));
     expect(dash.status).toBe(200);
     expect(dash.body.summary).not.toHaveProperty('batchRank');
     expect(dash.body).not.toHaveProperty('previousPractice');
     expect(dash.body.summary.verifiedSolved).toBe(2);
-    const rank1 = await request(app).get(`/api/v1/student/rank?batchCourseId=${w.bc._id}`).set('Cookie', cookieOf(s1.u));
-    const rank2 = await request(app).get(`/api/v1/student/rank?batchCourseId=${w.bc._id}`).set('Cookie', cookieOf(s2.u));
+    const rank1 = await request(app).get(`/api/v1/student/rank?batchCourseId=${w.bc._id}`).set('Cookie', await cookieOf(s1.u));
+    const rank2 = await request(app).get(`/api/v1/student/rank?batchCourseId=${w.bc._id}`).set('Cookie', await cookieOf(s2.u));
     expect([rank1.body, rank2.body]).toEqual([{ batchRank: 1 }, { batchRank: 2 }]);
-    const practice = await request(app).get('/api/v1/student/practice').set('Cookie', cookieOf(s1.u));
+    const practice = await request(app).get('/api/v1/student/practice').set('Cookie', await cookieOf(s1.u));
     expect(practice.status).toBe(200);
     expect(practice.body.previousPractice).toMatchObject({ title: 'two-sum', batchCourseId: String(w.bc._id) });
-    expect((await request(app).get('/api/v1/student/practice').set('Cookie', cookieOf(s2.u))).body).toEqual({ previousPractice: null });
-    const lb = await request(app).get(`/api/v1/student/leaderboard?batchCourseId=${w.bc._id}`).set('Cookie', cookieOf(s2.u));
+    expect((await request(app).get('/api/v1/student/practice').set('Cookie', await cookieOf(s2.u))).body).toEqual({ previousPractice: null });
+    const lb = await request(app).get(`/api/v1/student/leaderboard?batchCourseId=${w.bc._id}`).set('Cookie', await cookieOf(s2.u));
     expect(lb.body.me).toMatchObject({ rank: 2, points: 10, isMe: true });
     expect(lb.body.items.every((r: Record<string, unknown>) => !('studentId' in r) || r.studentId === undefined)).toBe(true);
   });
@@ -101,24 +100,24 @@ describe('dashboard, rank, practice and contexts', () => {
     const w = await world();
     const s1 = await w.student(1, ['two-sum']);
     for (const path of [`/api/v1/student/rank?batchCourseId=${w.otherBc._id}`, `/api/v1/student/leaderboard?batchCourseId=${w.otherBc._id}`]) {
-      expect((await request(app).get(path).set('Cookie', cookieOf(s1.u))).status).toBe(404);
+      expect((await request(app).get(path).set('Cookie', await cookieOf(s1.u))).status).toBe(404);
     }
     const outsider = await User.create({ googleSub: 'x', email: 'x@example.com', role: 'STUDENT', fullName: 'X', rollNumber: 'ZZ00000001', collegeId: collegeId() });
-    expect((await request(app).get(`/api/v1/student/rank?batchCourseId=${w.bc._id}`).set('Cookie', cookieOf(outsider))).status).toBe(404);
+    expect((await request(app).get(`/api/v1/student/rank?batchCourseId=${w.bc._id}`).set('Cookie', await cookieOf(outsider))).status).toBe(404);
     expect((await request(app).get(`/api/v1/student/rank?batchCourseId=${w.bc._id}`)).status).toBe(401);
-    expect((await request(app).get(`/api/v1/student/rank?batchCourseId=${w.bc._id}`).set('Cookie', cookieOf(w.admin))).status).toBe(403);
-    expect((await request(app).get('/api/v1/student/contexts').set('Cookie', cookieOf(w.admin))).status).toBe(403);
-    const ctx = await request(app).get('/api/v1/student/contexts').set('Cookie', cookieOf(s1.u));
+    expect((await request(app).get(`/api/v1/student/rank?batchCourseId=${w.bc._id}`).set('Cookie', await cookieOf(w.admin))).status).toBe(403);
+    expect((await request(app).get('/api/v1/student/contexts').set('Cookie', await cookieOf(w.admin))).status).toBe(403);
+    const ctx = await request(app).get('/api/v1/student/contexts').set('Cookie', await cookieOf(s1.u));
     expect(ctx.body.contexts).toEqual([expect.objectContaining({ batchCourseId: String(w.bc._id), batchName: 'Batch A', courseTitle: 'DSA' })]);
   });
   it('answers the leaderboard without a batchCourseId with the first course, and refuses it when there is none', async () => {
     const w = await world();
     const s1 = await w.student(1, ['two-sum']);
-    const lb = await request(app).get('/api/v1/student/leaderboard').set('Cookie', cookieOf(s1.u));
+    const lb = await request(app).get('/api/v1/student/leaderboard').set('Cookie', await cookieOf(s1.u));
     expect(lb.status).toBe(200);
     expect(lb.body.me).toMatchObject({ rank: 1, points: 10, isMe: true });
     const none = await User.create({ googleSub: 'n', email: 'n@example.com', role: 'STUDENT', fullName: 'N', rollNumber: 'NN00000001', collegeId: collegeId() });
-    expect((await request(app).get('/api/v1/student/leaderboard').set('Cookie', cookieOf(none))).status).toBe(404);
+    expect((await request(app).get('/api/v1/student/leaderboard').set('Cookie', await cookieOf(none))).status).toBe(404);
   });
   it('shows a new solve in the rank right after the cache is cleared (a finished progress update)', async () => {
     process.env.ALGORA_BOARD_CACHE = 'on';
@@ -126,7 +125,7 @@ describe('dashboard, rank, practice and contexts', () => {
       const w = await world();
       const s1 = await w.student(1, ['two-sum']);
       const s2 = await w.student(2, ['two-sum', 'three-sum']);
-      const rank = async () => (await request(app).get(`/api/v1/student/rank?batchCourseId=${w.bc._id}`).set('Cookie', cookieOf(s1.u))).body.batchRank;
+      const rank = async () => (await request(app).get(`/api/v1/student/rank?batchCourseId=${w.bc._id}`).set('Cookie', await cookieOf(s1.u))).body.batchRank;
       expect(await rank()).toBe(2);
       await evidenceFor(s1.u._id, s1.link, 'trap-water');
       expect(await rank()).toBe(2); // cached for a few seconds, like before

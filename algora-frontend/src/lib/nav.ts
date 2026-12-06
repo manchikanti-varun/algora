@@ -95,10 +95,14 @@ export function portalHref(portal: Portal, path: string, currentOrigin?: string 
 /** A role's home page, on the role's own site. */
 export const homeHref = (role: PortalRole, currentOrigin?: string | null, origins: PortalOrigins = ROLE_ORIGINS) =>
   portalHref(portalOf(role), homeOf(role), currentOrigin, origins);
-/** Sign-in URL for a portal that remembers where the user was going. */
-export function loginHref(portal: Portal, current: string | null, expired = false): string {
+/**
+ * Sign-in URL for a portal that remembers where the user was going. `ended` says why the session ended: true (expired) or
+ * 'replaced' (the account signed in on another browser or device), so the sign-in page can explain it.
+ */
+export function loginHref(portal: Portal, current: string | null, ended: boolean | 'replaced' = false): string {
   const params = new URLSearchParams();
-  if (expired) params.set('expired', '1');
+  if (ended === 'replaced') params.set('replaced', '1');
+  else if (ended) params.set('expired', '1');
   const next = safeNext(current);
   if (next) params.set('next', next);
   const q = params.toString();

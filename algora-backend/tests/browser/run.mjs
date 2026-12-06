@@ -100,11 +100,19 @@ try {
     assert(c && c.httpOnly && c.sameSite === 'Lax' && c.path === '/' && c.secure === (new URL(FE).protocol === 'https:'), 'unexpected session cookie attributes');
     assert(!(await admin.page.evaluate(() => document.cookie)).includes('algora_session'), 'cookie visible to JS');
   });
-  await step('Super Admin subsequent login in a fresh browser', async () => {
+  await step('Super Admin signs in on a fresh browser: the first browser is signed out with the reason, then takes the session back', async () => {
     const again = await persona(browser, ADMIN);
     await again.page.goto(`${FE}/admin/login`);
     await again.page.getByRole('button', { name: 'Mock Google sign-in' }).click();
     await again.page.waitForURL('**/admin/dashboard');
+    // One active session per account: the first browser's reload is refused and explained.
+    await admin.page.goto(`${FE}/admin/dashboard`);
+    await admin.page.waitForURL(/\/admin\/login\?replaced=1/);
+    await admin.page.getByText('You were signed out because your account was signed in on another browser or device.').waitFor();
+    await admin.page.getByRole('button', { name: 'Mock Google sign-in' }).click();
+    await admin.page.waitForURL('**/admin/dashboard');
+    const status = await again.page.evaluate(async () => (await fetch('/api/v1/auth/me')).status);
+    assert(status === 401, `the fresh browser kept its session: ${status}`);
     await again.ctx.close();
   });
   await step('CSRF: same-origin POST without token is rejected (403); with token from /auth/me it works', async () => {
@@ -927,6 +935,12 @@ try {
     await enter(TRAINER, '/trainer/login?next=%2Fadmin%2Faudit', /\/trainer\/login/, '**/trainer/dashboard');
     // A role that signs in on another role's page is sent to its own home.
     await enter(STUDENT, '/admin/login', /\/admin\/login/, '**/student/dashboard');
+    // Each sign-in above took over that account's one active session: sign the suite's own browsers back in.
+    for (const [who, portal] of [[student, 'student'], [trainer, 'trainer'], [admin, 'admin']]) {
+      await who.page.goto(`${FE}/${portal}/login`);
+      await who.page.getByRole('button', { name: 'Mock Google sign-in' }).click();
+      await who.page.waitForURL(`**/${portal}/dashboard`);
+    }
     // Signed in: old URLs resolve to the role's own prefix, aliases keep working, unknown areas are 404.
     await trainer.page.goto(`${FE}/manage/batches?x=1`);
     await trainer.page.waitForURL('**/trainer/batches?x=1');

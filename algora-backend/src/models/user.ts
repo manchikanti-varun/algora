@@ -16,6 +16,11 @@ const userSchema = new Schema(
     picture: String,
     /** Incrementing this invalidates every existing session for the user. */
     sessionVersion: { type: Number, default: 0 },
+    /**
+     * The account's one active login session. Every successful sign-in replaces it, so the browser or device that signed in
+     * earlier stops working on its next request. Null when signed out. Never sent to clients.
+     */
+    activeSessionId: { type: String, default: null },
     lastLoginAt: Date,
     // Trainer
     trainerId: { type: String, unique: true, sparse: true },

@@ -4,10 +4,9 @@ import { MongoMemoryReplSet } from 'mongodb-memory-server';
 import mongoose from 'mongoose';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { app, verifiedLink } from './helpers';
+import { app, sessionCookie, verifiedLink } from './helpers';
 import { env } from '../src/config/env';
 import { Batch, BatchChapterAccess, BatchCourse, Chapter, Course, Enrollment, LeetcodeSyncJob, Problem, User, syncAllIndexes } from '../src/models';
-import { signSession } from '../src/modules/auth/session';
 import { invalidateSettings } from '../src/modules/leetcode/integration-settings';
 
 /**
@@ -49,7 +48,7 @@ describe.runIf(process.env.ADMIN_LATENCY)('admin and student request latency wit
     await syncAllIndexes();
 
     const admin = await User.create({ googleSub: 'admin', email: env.SUPER_ADMIN_EMAIL, role: 'SUPER_ADMIN', fullName: 'Admin' });
-    adminCookie = `algora_session=${signSession(String(admin._id), admin.sessionVersion ?? 0)}`;
+    adminCookie = await sessionCookie(admin);
     const course = await Course.create({ title: 'DSA', status: 'PUBLISHED', createdBy: admin._id });
     const batch = await Batch.create({ name: 'Batch A', status: 'ACTIVE', createdBy: admin._id });
     const bc = await BatchCourse.create({ batchId: batch._id, courseId: course._id, status: 'ACTIVE', assignedBy: admin._id });
@@ -63,7 +62,7 @@ describe.runIf(process.env.ADMIN_LATENCY)('admin and student request latency wit
     await Enrollment.insertMany(users.map((u) => ({ studentId: u._id, batchId: batch._id, status: 'ACTIVE', enrolledBy: admin._id })));
     for (const u of users.slice(0, 50)) await verifiedLink(u._id, `lc_${u.rollNumber}`);
     await LeetcodeSyncJob.insertMany(users.slice(0, 20).map((u, i) => ({ studentId: u._id, trigger: 'SCHEDULE', status: i < 5 ? 'QUEUED' : 'SUCCEEDED', dueAt: new Date(), runAfter: new Date(), enqueuedAt: new Date(), startedAt: new Date(), finishedAt: new Date() })));
-    studentCookie = `algora_session=${signSession(String(users[0]._id), users[0].sessionVersion ?? 0)}`;
+    studentCookie = await sessionCookie(users[0]);
     chapterPath = `/api/v1/student/chapters/${chapter._id}?batchCourseId=${bc._id}`;
   }, 120_000);
 

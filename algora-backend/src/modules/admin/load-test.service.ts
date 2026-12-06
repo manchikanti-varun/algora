@@ -10,7 +10,7 @@ import {
 } from '../../models';
 import { clearBoardCache } from '../progress/progress.service';
 import { loadSettings } from '../leetcode/integration-settings';
-import { signSession } from '../auth/session';
+import { newSessionId, signSession } from '../auth/session';
 
 const LEASE_KEY = 'production-capacity-test';
 const LEASE_TTL_MS = 30_000;
@@ -606,11 +606,14 @@ async function executeRun(
     monitor.reset();
     state.syntheticStudentsCreated = synthetic.userIds.length;
     const users = await User.find({ _id: { $in: synthetic.userIds } }, '_id sessionVersion').sort({ _id: 1 }).lean();
+    // Each synthetic student gets its own active session, exactly as a real sign-in would store it.
+    const sessions = new Map(users.map((user) => [String(user._id), newSessionId()]));
+    await User.bulkWrite(users.map((user) => ({ updateOne: { filter: { _id: user._id }, update: { $set: { activeSessionId: sessions.get(String(user._id)) } } } })));
     const batchCourseId = String(synthetic.batchCourseId);
     const chapterId = String(synthetic.chapterId);
     state.plannedEndAt = startedAt + (holdAfterRamp ? warmupMs + rampUpMs : 0) + durationMs;
     const workers = users.map((user, index) => {
-      const token = signSession(String(user._id), user.sessionVersion ?? 0);
+      const token = signSession(String(user._id), user.sessionVersion ?? 0, sessions.get(String(user._id))!);
       const courseQuery = `?batchCourseId=${batchCourseId}`;
       const journey: Array<[Endpoint, string]> = [
         ['dashboard', '/student/dashboard'],

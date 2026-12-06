@@ -13,10 +13,11 @@ const hmac = (data: string, label: string) => hmacWith(env.SESSION_SECRET, data,
 const verifies = (sig: string, data: string, label: string) =>
   safeEqual(sig, hmac(data, label)) || (!!env.SESSION_SECRET_PREVIOUS && safeEqual(sig, hmacWith(env.SESSION_SECRET_PREVIOUS, data, label)));
 
-interface Payload { uid: string; sv: number; exp: number; nonce?: string }
+/** `sid` is the session ID stored as the account's active session at sign-in. Tokens issued before it existed have none. */
+interface Payload { uid: string; sv: number; sid?: string; exp: number; nonce?: string }
 
-export function signSession(uid: string, sv: number): string {
-  const body = Buffer.from(JSON.stringify({ uid, sv, exp: Date.now() + TTL_MS, nonce: crypto.randomUUID() } satisfies Payload)).toString('base64url');
+export function signSession(uid: string, sv: number, sid: string): string {
+  const body = Buffer.from(JSON.stringify({ uid, sv, sid, exp: Date.now() + TTL_MS, nonce: crypto.randomUUID() } satisfies Payload)).toString('base64url');
   return `${body}.${hmac(body, 'session')}`;
 }
 
@@ -27,12 +28,15 @@ export function verifySession(token: string | undefined): Payload | null {
   try {
     const p = JSON.parse(Buffer.from(body, 'base64url').toString()) as Payload;
     if (typeof p.uid !== 'string' || typeof p.sv !== 'number' || p.exp < Date.now()) return null;
+    if (p.sid !== undefined && typeof p.sid !== 'string') return null;
     return p;
   } catch {
     return null;
   }
 }
 
+/** A new random session ID (128 bits). */
+export const newSessionId = () => crypto.randomBytes(16).toString('base64url');
 /** CSRF token bound to the session cookie. Returned in JSON; sent back in X-CSRF-Token. */
 export const csrfTokenFor = (sessionToken: string) => hmac(sessionToken, 'csrf');
 /** CSRF check accepting tokens minted with the previous secret during rotation. */

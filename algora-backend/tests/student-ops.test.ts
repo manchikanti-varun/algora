@@ -1,11 +1,10 @@
 import mongoose, { Types } from 'mongoose';
 import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { app, collegeId, evidenceFor, resetDb, startDb, stopDb, verifiedLink } from './helpers';
+import { app, collegeId, evidenceFor, resetDb, startDb, stopDb, sessionCookie, verifiedLink } from './helpers';
 import {
   Batch, BatchChapterAccess, BatchCourse, CatalogProblem, Chapter, Course, Enrollment, Problem, User,
 } from '../src/models';
-import { signSession } from '../src/modules/auth/session';
 import { linkEvidencePipeline } from '../src/modules/leetcode/evidence.repository';
 import { contextsPipeline } from '../src/modules/student/contexts';
 
@@ -66,7 +65,7 @@ async function seedWorld(studentCount = 60): Promise<World> {
     await Enrollment.create({ studentId: user._id, batchId: batch._id, status: 'ACTIVE', enrolledBy: admin._id });
     const link = await verifiedLink(user._id, `lc_${i}`);
     for (let k = 0; k < 5 + (i % 10); k++) await evidenceFor(user._id, link, `p-${k % 4}-${k % 10}`);
-    students.push({ id: user._id, cookie: `algora_session=${signSession(String(user._id), user.sessionVersion ?? 0)}` });
+    students.push({ id: user._id, cookie: await sessionCookie(user) });
   }
   return { batchCourseId: String(bc._id), chapterId: String(chapters[1]._id), students };
 }

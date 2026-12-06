@@ -39,9 +39,11 @@ export function cachedApiValue<T>(path: string): T | undefined {
   const entry = cache.get(path);
   return entry && entry.expires > Date.now() ? entry.value as T : undefined;
 }
-let onUnauthorized: (() => void) | null = null;
-/** Called when a request returns 401 (expired or revoked session). */
-export const setUnauthorizedHandler = (fn: (() => void) | null) => { onUnauthorized = fn; };
+let onUnauthorized: ((code: string) => void) | null = null;
+/** Error code the API sends when this browser's session was replaced by a sign-in on another browser or device. */
+export const SESSION_REPLACED = 'SESSION_REPLACED';
+/** Called when a request returns 401: the session expired, was revoked, or (code SESSION_REPLACED) was replaced. */
+export const setUnauthorizedHandler = (fn: ((code: string) => void) | null) => { onUnauthorized = fn; };
 
 type Query = Record<string, string | number | boolean | undefined | null>;
 export const qs = (q?: Query) => {
@@ -89,7 +91,7 @@ async function fail(res: Response, revision: number, write = false): Promise<nev
   if (write && (res.status === 502 || res.status === 504)) throw new ApiError(res.status, 'TIMEOUT', UNCONFIRMED_MESSAGE, undefined, undefined, true);
   const data = await res.json().catch(() => ({}));
   const e = data?.error ?? {};
-  if (revision === generation && res.status === 401 && path401(res)) onUnauthorized?.();
+  if (revision === generation && res.status === 401 && path401(res)) onUnauthorized?.(e.code ?? 'UNAUTHENTICATED');
   const retryAfter = res.headers.get('retry-after');
   const retryAfterMs = retryAfter && /^\d+$/.test(retryAfter) ? Number(retryAfter) * 1000 : retryAfter ? Date.parse(retryAfter) - Date.now() : NaN;
   const message = res.status === 429 && !data?.reason

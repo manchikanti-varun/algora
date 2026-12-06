@@ -33,14 +33,14 @@ export interface NavSection { section: string; items: NavItem[] }
  * Signed in to the other portal: stay put and explain, with a link to the user's own home (no silent bounce).
  */
 function useGuard(portal: Portal) {
-  const { user, loading, expired, signedOut } = useAuth();
+  const { user, loading, expired, replaced, signedOut } = useAuth();
   const router = useRouter();
   // The URL prefix must match the role: /student for students, /trainer for trainers and /admin for the Super Admin.
   const ok = !!user && portalOf(user.role) === portal;
   useEffect(() => {
     if (loading || user) return;
-    router.replace(loginHref(portal, signedOut ? null : `${window.location.pathname}${window.location.search}`, expired));
-  }, [loading, user, expired, signedOut, portal, router]);
+    router.replace(loginHref(portal, signedOut ? null : `${window.location.pathname}${window.location.search}`, replaced ? 'replaced' : expired));
+  }, [loading, user, expired, replaced, signedOut, portal, router]);
   return { ok, wrongPortal: !!user && !ok, user };
 }
 export function WrongPortal({ role }: { role: Role }) {

@@ -30,7 +30,7 @@ const OTHER_LOGINS: Record<Portal, { portal: Portal; label: string }[]> = {
   trainer: [{ portal: 'student', label: 'Student sign in' }, { portal: 'admin', label: 'Admin sign in' }],
   admin: [{ portal: 'student', label: 'Student sign in' }, { portal: 'trainer', label: 'Trainer sign in' }],
 };
-export function LoginFlow({ mode, expired, next }: { mode: Portal; expired?: boolean; next?: string | null }) {
+export function LoginFlow({ mode, expired, replaced, next }: { mode: Portal; expired?: boolean; replaced?: boolean; next?: string | null }) {
   const router = useRouter();
   usePageTitle(COPY[mode].title);
   const { user, loading, setSession } = useAuth();
@@ -121,7 +121,8 @@ export function LoginFlow({ mode, expired, next }: { mode: Portal; expired?: boo
             <p className="mt-1 text-sm text-fg-muted">{step.kind === 'register' ? (mode === 'student' ? 'A few details so your trainer can find you.' : mode === 'trainer' ? 'The Super Admin reviews every request.' : subtitle) : subtitle}</p>
           </div>
           {waiting && <p role="status" className="flex items-center justify-center gap-2 py-4 text-sm text-fg-muted"><Spinner />{user ? 'Signing you in…' : 'Checking your session…'}</p>}
-          {!waiting && expired && step.kind === 'signin' && <Notice tone="warn">Your session ended. Please sign in again.</Notice>}
+          {!waiting && replaced && step.kind === 'signin' && <Notice tone="warn">You were signed out because your account was signed in on another browser or device.</Notice>}
+          {!waiting && expired && !replaced && step.kind === 'signin' && <Notice tone="warn">Your session ended. Please sign in again.</Notice>}
           {error && <Notice tone="error">{error}</Notice>}
           {!waiting && step.kind === 'signin' && <GoogleSignIn onCredential={onCredential} />}
           {!waiting && step.kind === 'pending' && <Notice tone="info" title="Access request pending">The Super Admin will review your request. Sign in again once it is approved.</Notice>}
