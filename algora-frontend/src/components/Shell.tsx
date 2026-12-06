@@ -12,7 +12,7 @@ import { useAuth, type Role, type SessionUser } from '@/lib/auth';
 import { loginHref, homeOf, portalOf, type Portal, type StaffArea } from '@/lib/nav';
 import { ButtonLink, cx, EmptyState, Menu, PageSkeleton, useToast, type MenuItem, LinkIcon } from './ui';
 import { themeMenuItems, useTheme } from './ThemePicker';
-import { BrandMark } from './BrandMark';
+import { BrandLogo, BrandMark } from './BrandMark';
 
 const StudentAttendanceQrDialog = dynamic(
   () => import('./attendance/AttendanceQr').then((module) => module.StudentAttendanceQrDialog),
@@ -60,9 +60,10 @@ const initials = (name: string) => name.split(/\s+/).filter(Boolean).slice(0, 2)
 const roleLabel = (u: SessionUser) => (u.role === 'SUPER_ADMIN' ? 'Super Admin' : u.role === 'TRAINER' ? 'Trainer' : 'Student');
 
 const Logo = ({ href, collapsed }: { href: string; collapsed?: boolean }) => (
-  <Link href={href} prefetch={false} aria-label="Algora home" className="flex items-center gap-2 font-semibold tracking-tight text-fg">
-    <BrandMark />
-    <span className={cx('text-base', collapsed && 'lg:sr-only')}>Algora</span>
+  <Link href={href} prefetch={false} aria-label="CodeEdge home" className="flex items-center">
+    {/* The collapsed desktop sidebar has room for the mark only; everywhere else the full logo is shown. */}
+    <span className={cx(collapsed && 'lg:hidden')}><BrandLogo height={28} /></span>
+    {collapsed && <span className="hidden lg:inline-flex"><BrandMark /></span>}
   </Link>
 );
 

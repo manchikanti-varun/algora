@@ -117,7 +117,7 @@ describe('analytics', () => {
       const r = await w.admin.call('get', `/reports/export?type=${type}`);
       expect(r.status).toBe(200);
       expect(r.headers['content-type']).toContain('text/csv');
-      expect(r.headers['content-disposition']).toContain(`algora-${type}-report`);
+      expect(r.headers['content-disposition']).toContain(`codeedge-${type}-report`);
       expect(r.text.split('\n').length).toBeGreaterThan(1);
     }
     const st = (await w.admin.call('get', '/reports/export?type=student')).text;

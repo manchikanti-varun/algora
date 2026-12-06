@@ -43,7 +43,7 @@ export async function buildAttendanceExport(user: UserDoc, p: ExportParams): Pro
       SESSION_LABEL(detail.session.sessionType), detail.session.attendanceTime, r.status, r.scanAt ? new Date(r.scanAt) : '',
       detail.session.finalizedBy ?? detail.session.createdBy ?? '', r.markingSource,
     ]);
-    return { filename: `algora-attendance-${detail.session.batchName ?? 'session'}-${detail.session.attendanceDate}-${detail.session.sessionType.toLowerCase()}-${stamp}.xlsx`, sheets: [{ name: 'Attendance', columns: detailColumns, rows }] };
+    return { filename: `codeedge-attendance-${detail.session.batchName ?? 'session'}-${detail.session.attendanceDate}-${detail.session.sessionType.toLowerCase()}-${stamp}.xlsx`, sheets: [{ name: 'Attendance', columns: detailColumns, rows }] };
   }
   if (p.type === 'student') {
     if (!p.studentId) throw new Error('studentId required');
@@ -56,7 +56,7 @@ export async function buildAttendanceExport(user: UserDoc, p: ExportParams): Pro
       h.attendanceDate ? dateText(h.attendanceDate) : '', SESSION_LABEL(h.sessionType), h.status, h.scanAt ? new Date(h.scanAt) : '', h.rollNumber,
     ]);
     return {
-      filename: `algora-attendance-${data.student.rollNumber}-${stamp}.xlsx`,
+      filename: `codeedge-attendance-${data.student.rollNumber}-${stamp}.xlsx`,
       sheets: [
         { name: 'Summary', columns: summaryColumns, rows: summary },
         { name: 'History', columns: [{ header: 'Date', width: 13, type: 'date' }, { header: 'Session', width: 11 }, { header: 'Status', width: 12 }, { header: 'Scan timestamp', width: 22 }, { header: 'Roll number at the time', width: 20 }], rows: history },
@@ -67,7 +67,7 @@ export async function buildAttendanceExport(user: UserDoc, p: ExportParams): Pro
     const data = await batchAnalysis(user, { batchId: p.batchId, collegeId: p.collegeId, from: p.from, to: p.to, sessionType: p.sessionType });
     const rows = data.items.map((r) => [r.name, r.status, r.students, r.sessions, r.eligible, r.present, r.absent, r.percentage, r.morning.percentage, r.afternoon.percentage]);
     return {
-      filename: `algora-attendance-batch-${stamp}.xlsx`,
+      filename: `codeedge-attendance-batch-${stamp}.xlsx`,
       sheets: [{ name: 'Batch attendance', columns: [
         { header: 'Batch', width: 28 }, { header: 'Status', width: 11 }, { header: 'Students', width: 10, type: 'number' },
         { header: 'Recorded sessions', width: 18, type: 'number' }, { header: 'Eligible opportunities', width: 20, type: 'number' },
@@ -79,7 +79,7 @@ export async function buildAttendanceExport(user: UserDoc, p: ExportParams): Pro
   if (p.type === 'college') {
     const data = await collegeAnalysis(user, { batchId: p.batchId, collegeId: p.collegeId, from: p.from, to: p.to, sessionType: p.sessionType });
     return {
-      filename: `algora-attendance-college-${stamp}.xlsx`,
+      filename: `codeedge-attendance-college-${stamp}.xlsx`,
       sheets: [{ name: 'College attendance', columns: [
         { header: 'College', width: 32 }, { header: 'Batch', width: 26 }, { header: 'Eligible opportunities', width: 20, type: 'number' },
         { header: 'Present', width: 10, type: 'number' }, { header: 'Absent', width: 10, type: 'number' }, { header: 'Attendance %', width: 14, type: 'percent' },
@@ -95,7 +95,7 @@ export async function buildAttendanceExport(user: UserDoc, p: ExportParams): Pro
       if (all.length >= chunk.total) break;
     }
     return {
-      filename: `algora-low-attendance-${stamp}.xlsx`,
+      filename: `codeedge-low-attendance-${stamp}.xlsx`,
       sheets: [{ name: 'Low attendance', columns: [
         { header: 'Student name', width: 28 }, { header: 'Roll number', width: 16 }, { header: 'Batch', width: 26 }, { header: 'College', width: 30 },
         { header: 'Eligible sessions', width: 16, type: 'number' }, { header: 'Present', width: 10, type: 'number' },
@@ -119,7 +119,7 @@ export async function buildAttendanceExport(user: UserDoc, p: ExportParams): Pro
       { header: 'Present', width: 10, type: 'number' }, { header: 'Absent', width: 10, type: 'number' }, { header: 'Attendance %', width: 14, type: 'percent' },
     ];
     return {
-      filename: `algora-attendance-register-${stamp}.xlsx`,
+      filename: `codeedge-attendance-register-${stamp}.xlsx`,
       sheets: [{ name: 'Register', columns, rows: data.items.map((r) => [
         r.rollNumber, r.name, r.college ?? '', ...r.cells.map((c) => (c === 'PRESENT' ? 'P' : c === 'ABSENT' ? 'A' : '')), r.present, r.absent, r.percentage,
       ]) }],
@@ -137,7 +137,7 @@ export async function buildAttendanceExport(user: UserDoc, p: ExportParams): Pro
     d.afternoon?.present ?? '', d.afternoon?.absent ?? '', d.afternoonPct ?? '', d.overall.present, d.overall.absent, d.overall.percentage,
   ]);
   return {
-    filename: `algora-attendance-${p.type}-${stamp}.xlsx`,
+    filename: `codeedge-attendance-${p.type}-${stamp}.xlsx`,
     sheets: [{
       name: 'Daily attendance',
       columns: [
@@ -165,7 +165,7 @@ export function renderCsv(built: BuiltExport): string {
 
 export async function renderXlsx(built: BuiltExport): Promise<Buffer> {
   const wb = new ExcelJS.Workbook();
-  wb.creator = 'Algora';
+  wb.creator = 'CodeEdge';
   for (const sheet of built.sheets) {
     const ws = wb.addWorksheet(sheet.name.slice(0, 31));
     ws.columns = sheet.columns.map((c) => ({ header: c.header, width: c.width ?? 16 }));

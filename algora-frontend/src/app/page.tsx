@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { ChevronRight, GraduationCap, ShieldCheck, UserRoundCog } from 'lucide-react';
-import { BrandMark } from '@/components/BrandMark';
+import { BrandLogo } from '@/components/BrandMark';
 import { ThemePicker } from '@/components/ThemePicker';
 
 const choices = [
@@ -19,8 +19,7 @@ export default function Home() {
       <div className="absolute right-4 top-4"><ThemePicker /></div>
       <div className="w-full max-w-lg">
         <div className="mb-8 text-center">
-          <div className="mb-4"><BrandMark large /></div>
-          <h1 className="text-4xl font-semibold tracking-tight text-fg">Algora</h1>
+          <h1 className="mb-1 flex justify-center"><BrandLogo height={64} priority /></h1>
           <p className="mt-2 text-sm text-fg-muted">Bootcamp courses, LeetCode practice and verified progress in one place.</p>
         </div>
         <ul className="grid gap-3">

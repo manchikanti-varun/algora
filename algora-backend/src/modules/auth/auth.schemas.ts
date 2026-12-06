@@ -12,7 +12,7 @@ export const studentRegisterSchema = idTokenSchema.extend({
   mobile: z.string().trim().regex(/^\+?[0-9]{10,15}$/, 'Invalid mobile number'),
   leetcodeUsername: z.string().trim().regex(/^[A-Za-z0-9_-]{1,40}$/, 'Invalid LeetCode username'),
   claimCode: z.string().trim().max(64).optional(),
-  /** Agreement that Algora may read this LeetCode account's public accepted submissions. */
+  /** Agreement that CodeEdge may read this LeetCode account's public accepted submissions. */
   leetcodeConsent: z.literal(true, { message: 'Consent is required to link your LeetCode account' }),
 });
 

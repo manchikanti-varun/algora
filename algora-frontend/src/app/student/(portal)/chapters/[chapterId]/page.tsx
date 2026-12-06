@@ -118,7 +118,7 @@ function Inner() {
             <InlineSelect label="Status" value={f.status} onChange={(v) => setF({ status: v })} options={STATUSES} />
             <Popover label="How solve status works" button={<Info size={16} aria-hidden />} className="w-8 justify-self-end px-0">
               <div className="space-y-2 text-[13px] text-fg-muted">
-                <p><span className="font-medium text-fg">Solved</span> means Algora saw an accepted submission for the problem from your connected LeetCode account.</p>
+                <p><span className="font-medium text-fg">Solved</span> means CodeEdge saw an accepted submission for the problem from your connected LeetCode account.</p>
                 <p>Progress updates run automatically. Use <span className="font-medium text-fg">Update progress</span> at the top of the page after you solve something.</p>
                 {Object.keys(pointsBy).length > 0 && <p>Points per solved problem: {(['EASY', 'MEDIUM', 'HARD'] as const).filter((k) => pointsBy[k] !== undefined).map((k) => `${k[0]}${k.slice(1).toLowerCase()} ${pointsBy[k]}`).join(' · ')}.</p>}
               </div>

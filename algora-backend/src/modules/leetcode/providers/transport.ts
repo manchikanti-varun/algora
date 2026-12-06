@@ -12,4 +12,4 @@ export const networkTransport = (): HttpTransport => ({
 });
 
 /** Shared identification for every outbound request. LeetCode can see who we are and reach us. */
-export const userAgent = (contact?: string) => `AlgoraSync/1.0${contact ? ` (+${contact})` : ''}`;
+export const userAgent = (contact?: string) => `CodeEdgeSync/1.0${contact ? ` (+${contact})` : ''}`;

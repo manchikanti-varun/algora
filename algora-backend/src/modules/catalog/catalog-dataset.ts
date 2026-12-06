@@ -6,7 +6,7 @@ import { parseLeetCodeUrl } from '../../lib/leetcodeUrl';
 import { CatalogProblem } from '../../models';
 import { classify, difficultyCode, metadataStatus, normalizeTopic, titleKey } from './catalog-shared';
 
-/** One record of `data/leetcode/problems.json`. Exactly the metadata Algora may redistribute. */
+/** One record of `data/leetcode/problems.json`. Exactly the metadata CodeEdge may redistribute. */
 export type DatasetProblem = {
   id: number;
   title: string;

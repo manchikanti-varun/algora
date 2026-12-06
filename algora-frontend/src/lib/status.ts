@@ -1,6 +1,6 @@
 /**
  * One vocabulary for every status string the backend returns. Labels are what people see; tones drive colour.
- * Wording rule: an unverified problem is never "unsolved". Algora may simply not have seen the accepted submission yet.
+ * Wording rule: an unverified problem is never "unsolved". CodeEdge may simply not have seen the accepted submission yet.
  */
 export type Tone = 'neutral' | 'success' | 'warning' | 'danger' | 'info' | 'accent';
 interface Def { label: string; tone: Tone }

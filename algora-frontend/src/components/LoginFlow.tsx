@@ -6,7 +6,7 @@ import { api, errorMessage } from '@/lib/api';
 import { useAuth, type SessionUser } from '@/lib/auth';
 import { homeOf, safeNext, type Portal } from '@/lib/nav';
 import { GoogleSignIn } from './GoogleSignIn';
-import { BrandMark } from './BrandMark';
+import { BrandLogo } from './BrandMark';
 import { ThemePicker } from './ThemePicker';
 import { Button, Checkbox, Combobox, Input, Notice, Spinner, Textarea, usePageTitle } from './ui';
 import { loadPublicColleges } from '@/lib/options';
@@ -108,7 +108,7 @@ export function LoginFlow({ mode, expired, next }: { mode: Portal; expired?: boo
     <main className="relative grid min-h-screen place-items-center bg-canvas px-4 pb-10 pt-16">
       <div className="absolute right-4 top-4"><ThemePicker /></div>
       <div className="w-full max-w-md">
-        <Link href="/" className="mb-5 flex items-center justify-center gap-2 text-lg font-semibold tracking-tight text-fg"><BrandMark />Algora</Link>
+        <Link href="/" aria-label="CodeEdge home" className="mb-5 flex items-center justify-center"><BrandLogo height={40} priority /></Link>
         <div className="space-y-5 rounded-xl border border-line bg-surface p-6 shadow-panel sm:p-8">
           <div>
             <h1 className="text-2xl font-semibold tracking-tight text-fg">{step.kind === 'register' ? (mode === 'student' ? 'Create your account' : mode === 'trainer' ? 'Request trainer access' : title) : title}</h1>
@@ -145,10 +145,10 @@ export function LoginFlow({ mode, expired, next }: { mode: Portal; expired?: boo
               </fieldset>
               <fieldset className="space-y-3">
                 <legend className="mb-1 text-xs font-semibold uppercase tracking-wide text-fg-subtle">LeetCode</legend>
-                <Input label="LeetCode username" name="leetcodeUsername" required pattern="[A-Za-z0-9_\-]{1,40}" error={fe('leetcodeUsername')} hint="The public account whose accepted submissions Algora should read. You can request a change from your profile." />
+                <Input label="LeetCode username" name="leetcodeUsername" required pattern="[A-Za-z0-9_\-]{1,40}" error={fe('leetcodeUsername')} hint="The public account whose accepted submissions CodeEdge should read. You can request a change from your profile." />
                 <div>
                   <Checkbox name="leetcodeConsent" required
-                    label={<>I agree that Algora may read the <strong>public accepted submissions</strong> of this LeetCode account to verify my progress. Algora never asks for my LeetCode password. I can withdraw and delete this data from my profile at any time.</>} />
+                    label={<>I agree that CodeEdge may read the <strong>public accepted submissions</strong> of this LeetCode account to verify my progress. CodeEdge never asks for my LeetCode password. I can withdraw and delete this data from my profile at any time.</>} />
                   {fe('leetcodeConsent') && <p role="alert" className="mt-1 text-xs text-danger-fg">{fe('leetcodeConsent')}</p>}
                 </div>
               </fieldset>

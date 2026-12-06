@@ -8,7 +8,7 @@ import { Button, ButtonLink, fmtTime, Notice, Popover, SLOW_TEXT, Spinner, timeA
 /*
  * Student progress updates. The backend owns every rule (30-minute automatic updates, 10-minute manual cooldown, queue,
  * verification). This file only displays state and sends the one "request an update" call. Reloading or switching pages
- * never contacts LeetCode: polling reads Algora's own database through /leetcode/sync-status.
+ * never contacts LeetCode: polling reads CodeEdge's own database through /leetcode/sync-status.
  */
 export interface LinkView { state: 'LINKED' | 'UNLINKED' | 'CONSENT_WITHDRAWN'; username: string | null; current: { username: string; linkedAt: string | null } | null; countsEvidence: boolean; consentedAt?: string | null }
 export interface JobInfo { id: string; status: 'QUEUED' | 'RUNNING'; trigger: string; attempts: number; enqueuedAt: string; runAfter: string; startedAt: string | null; delayed: boolean }
@@ -31,7 +31,7 @@ const SyncCtx = createContext<Ctx | null>(null);
 export const useSync = () => { const c = useContext(SyncCtx); if (!c) throw new Error('useSync outside SyncProvider'); return c; };
 
 /*
- * Status polling reads Algora's database only. The interval follows the job: fast while it runs, slower while it waits in the
+ * Status polling reads CodeEdge's database only. The interval follows the job: fast while it runs, slower while it waits in the
  * queue (it cannot finish before it starts), slower still when delayed, and every two minutes when idle (an idle tab only misses a scheduled update by up to two minutes, and it refreshes immediately on return). Jitter spreads hundreds of
  * open tabs so they do not poll in lockstep. Hidden tabs do not poll; a tab refreshes as soon as it becomes visible again.
  */
@@ -297,13 +297,13 @@ export function ProgressNotices() {
   if (!view) return null;
   const out: ReactNode[] = [];
   if (!view.syncEnabled) out.push(<Notice key="off" tone="info" title="Progress updates are not available yet">Keep solving your assigned problems on LeetCode. They are marked Solved once updates are turned on. A problem that isn’t marked Solved yet may still be solved on LeetCode.</Notice>);
-  else if (view.link.state === 'CONSENT_WITHDRAWN') out.push(<Notice key="consent" tone="info" title="You have stopped sharing submissions" action={<ButtonLink href="/student/profile#connected-accounts" size="sm" variant="secondary">Review account</ButtonLink>}>Algora is not reading your LeetCode account. Solved problems stay counted.</Notice>);
-  else if (view.link.state !== 'LINKED') out.push(<Notice key="link" tone="warn" title="Connect your LeetCode account" action={<ButtonLink href="/student/profile#connected-accounts" size="sm">Connect</ButtonLink>}>Algora marks problems as solved from the accepted submissions on your LeetCode account.</Notice>);
+  else if (view.link.state === 'CONSENT_WITHDRAWN') out.push(<Notice key="consent" tone="info" title="You have stopped sharing submissions" action={<ButtonLink href="/student/profile#connected-accounts" size="sm" variant="secondary">Review account</ButtonLink>}>CodeEdge is not reading your LeetCode account. Solved problems stay counted.</Notice>);
+  else if (view.link.state !== 'LINKED') out.push(<Notice key="link" tone="warn" title="Connect your LeetCode account" action={<ButtonLink href="/student/profile#connected-accounts" size="sm">Connect</ButtonLink>}>CodeEdge marks problems as solved from the accepted submissions on your LeetCode account.</Notice>);
   else if (view.paused) out.push(<Notice key="paused" tone="info" title="Progress updates are paused">Your solved problems stay counted. New solves will be checked when updates resume.</Notice>);
   else {
     if (view.status === 'ACCOUNT_NOT_FOUND') out.push(<Notice key="nf" tone="error" title={`LeetCode could not find “${view.link.username}”`} action={<ButtonLink href="/student/profile#connected-accounts" size="sm" variant="secondary">Fix username</ButtonLink>}>Check the spelling of your LeetCode username.</Notice>);
     if (view.status === 'SUBMISSIONS_UNAVAILABLE') out.push(<Notice key="sv" tone="warn" title="Your submissions are not visible">LeetCode shows activity on this account, but the latest check returned no accepted submissions. Your solved problems stay counted.</Notice>);
-    if (view.status === 'PROVIDER_UNAVAILABLE' || view.status === 'RATE_LIMITED' || view.status === 'SYNC_FAILED') out.push(<Notice key="pu" tone="warn" title="Unable to update progress right now">Algora will try again automatically. Your solved problems stay counted.</Notice>);
+    if (view.status === 'PROVIDER_UNAVAILABLE' || view.status === 'RATE_LIMITED' || view.status === 'SYNC_FAILED') out.push(<Notice key="pu" tone="warn" title="Unable to update progress right now">CodeEdge will try again automatically. Your solved problems stay counted.</Notice>);
     if (view.possibleGap) out.push(<Notice key="gap" tone="warn" title="Some submissions may not have been seen">LeetCode only shares your most recent accepted submissions, and the latest check did not overlap with earlier ones. Problems already marked Solved still count. Ask your trainer if a problem you solved is missing.</Notice>);
     if (view.coverage === 'REDUCED') out.push(<Notice key="cov" tone="info" title="Limited view of your submissions">The last check could only see your most recent submissions of every kind, so a few accepted solves may appear later.</Notice>);
   }

@@ -233,5 +233,5 @@ staffAi.get('/export', async (req, res) => {
     const title = ids[index] ? ctx.problems.find((problem) => problem.id === ids[index])?.title : 'Chapter teaching guide';
     return [`${title} (${data.status})\n${format(data.content)}`];
   });
-  res.attachment('algora-teaching-preparation.txt').type('text/plain').send(['ALGORA STAFF ONLY', ctx.course.title, ctx.chapter.title, lang, ...sections].join('\n\n'));
+  res.attachment('codeedge-teaching-preparation.txt').type('text/plain').send(['CODEEDGE STAFF ONLY', ctx.course.title, ctx.chapter.title, lang, ...sections].join('\n\n'));
 });

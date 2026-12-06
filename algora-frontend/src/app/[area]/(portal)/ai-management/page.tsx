@@ -97,7 +97,7 @@ export default function Page() {
           </div>
         </form>
       </Card>
-      <Card title="Daily usage" description="Algora-observed activity. Token totals include reported usage only and can differ from organization-wide usage." flush>
+      <Card title="Daily usage" description="CodeEdge-observed activity. Token totals include reported usage only and can differ from organization-wide usage." flush>
         <DataTable caption="Daily AI usage" rows={(usage.data?.daily ?? []).slice(-14)} rowKey={(row) => `${row._id.day}:${row._id.workload}`} columns={[
           { key: 'day', header: 'Day', cell: (row) => row._id.day },
           { key: 'workload', header: 'Workload', cell: (row) => label(row._id.workload) },

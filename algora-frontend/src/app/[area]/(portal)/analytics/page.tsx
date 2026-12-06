@@ -304,7 +304,7 @@ function StudentsView({ f, set, scope, exp, report, busy, page, setPage }: ViewP
           </div>
           <Card title="Recent verification activity" flush>
             <DataTable updating={d.updating} rows={detail.history.slice(0, 15)} rowKey={(r) => r.slug} caption="Recent verification activity"
-              empty={<EmptyState compact title="No verified evidence yet" body="A missing record means Algora has not observed accepted-submission evidence, not that the student never solved it." />}
+              empty={<EmptyState compact title="No verified evidence yet" body="A missing record means CodeEdge has not observed accepted-submission evidence, not that the student never solved it." />}
               columns={[
                 { key: 'title', header: 'Problem', cell: (r) => <a className="text-accent-fg hover:underline" href={`https://leetcode.com/problems/${r.slug}/`} target="_blank" rel="noopener noreferrer">{r.title}</a> },
                 { key: 'first', header: 'First verified', cell: (r) => (r.firstVerifiedAt ? timeAgo(r.firstVerifiedAt) : '—') },
@@ -543,7 +543,7 @@ function CompletionView({ f, set, pickCourse }: ViewProps) {
       {d.error ? <ErrorState message={d.error} retry={d.reload} /> : !d.data ? <TableSkeleton /> : !d.data.items.length
         ? <EmptyState title="No batch-courses in scope" body="Completion appears for the batches you can access once a course is assigned." />
         : d.data.items.map((c) => (
-          <Card key={c.batchCourseId} title={`${c.batch} · ${c.course}`} description={`Solves are dated by LeetCode submission time when available (${c.solves.withSubmissionDate} of ${c.solves.total}), otherwise by when Algora verified them.`}>
+          <Card key={c.batchCourseId} title={`${c.batch} · ${c.course}`} description={`Solves are dated by LeetCode submission time when available (${c.solves.withSubmissionDate} of ${c.solves.total}), otherwise by when CodeEdge verified them.`}>
             <div className="space-y-5">
               <Grid cols={4}>
                 <StatCard label="Completed every problem" value={ofN(c.completedAll, c.students)} />
@@ -610,7 +610,7 @@ function ProblemsView({ f, set, exp, report, busy, pickCourse, page, setPage }: 
               <span className="text-fg-muted">{detail.scope.verified} of {detail.scope.students} eligible students have verified completion</span>
             </div>
           </Card>
-          <Card title="Student records" description="Not verified means Algora has not observed accepted-submission evidence — not that the student never solved it." flush>
+          <Card title="Student records" description="Not verified means CodeEdge has not observed accepted-submission evidence — not that the student never solved it." flush>
             <DataTable updating={d.updating} rows={paged} rowKey={(r) => `${r.studentId}-${r.batchCourseId}`} caption="Problem students" empty={<EmptyState title="No eligible students for this problem" />}
               columns={[
                 { key: 'roll', header: 'Roll number', cell: (r) => <span className="tabular-nums">{r.rollNumber}</span> },

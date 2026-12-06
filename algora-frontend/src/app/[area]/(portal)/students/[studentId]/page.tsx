@@ -58,7 +58,7 @@ export default function Page() {
             { label: 'Revoke connection', danger: true, onSelect: () => { setReason(''); setRevoke(true); }, hidden: !admin || link.state === 'UNLINKED' || link.state === 'REVOKED' },
           ]} />
           {admin && (s.status === 'ACTIVE'
-            ? <Button variant="danger" loading={act.isPending('status')} onClick={async () => { if (await confirm({ title: `Suspend ${s.fullName}?`, body: 'They are signed out and cannot use Algora until reactivated.', confirmLabel: 'Suspend', danger: true })) void run(() => api(`/students/${s._id}/status`, { method: 'PATCH', body: { status: 'SUSPENDED' } }), 'Student suspended'); }}>Suspend</Button>
+            ? <Button variant="danger" loading={act.isPending('status')} onClick={async () => { if (await confirm({ title: `Suspend ${s.fullName}?`, body: 'They are signed out and cannot use CodeEdge until reactivated.', confirmLabel: 'Suspend', danger: true })) void run(() => api(`/students/${s._id}/status`, { method: 'PATCH', body: { status: 'SUSPENDED' } }), 'Student suspended'); }}>Suspend</Button>
               : <Button loading={act.isPending('status')} onClick={() => run(() => api(`/students/${s._id}/status`, { method: 'PATCH', body: { status: 'ACTIVE' } }), 'Student reactivated')}>Reactivate</Button>)}
         </>} />
       <Grid>
@@ -105,7 +105,7 @@ export default function Page() {
         </div>
       </div>
 
-      <Card title="Verified problems" description="Times are accepted submissions Algora has seen. Earlier solves outside LeetCode's recent window cannot be seen." flush>
+      <Card title="Verified problems" description="Times are accepted submissions CodeEdge has seen. Earlier solves outside LeetCode's recent window cannot be seen." flush>
         <DataTable rows={history} rowKey={(h) => h.slug}
           empty={<EmptyState title="No verified problems yet" body="Problems appear after progress is updated for a connected LeetCode account." compact />} columns={[
             { key: 't', header: 'Problem', cell: (h) => <a className="text-accent-fg hover:underline" href={`https://leetcode.com/problems/${h.slug}/`} target="_blank" rel="noopener noreferrer">{h.title ?? h.slug}</a> },

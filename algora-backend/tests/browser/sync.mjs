@@ -154,7 +154,7 @@ try {
     await s.page.goto(`${FE}/student/profile`);
     await s.page.getByRole('button', { name: 'Stop reading submissions' }).click();
     await s.page.locator('dialog[open]').getByRole('button', { name: 'Stop reading' }).click();
-    await s.page.getByText('Algora has stopped reading your LeetCode submissions', { exact: true }).waitFor();
+    await s.page.getByText('CodeEdge has stopped reading your LeetCode submissions', { exact: true }).waitFor();
     await s.page.goto(`${FE}/student/dashboard`);
     await s.page.getByText('0 / 2').first().waitFor();
     const d = await apiAs(admin.page, 'GET', `/analytics/students?batchId=${ids.b._id}`);

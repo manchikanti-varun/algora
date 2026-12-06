@@ -86,7 +86,7 @@ export const submissionUrl = (submissionId: string | null | undefined) =>
   submissionId && SUBMISSION_ID.test(submissionId) ? `https://leetcode.com/submissions/detail/${submissionId}/` : null;
 
 /**
- * One student's synced accepted submissions for one problem, from Algora's database only (never contacts LeetCode).
+ * One student's synced accepted submissions for one problem, from CodeEdge's database only (never contacts LeetCode).
  * Scoped to the student's current consented link, like counting evidence. Fields the provider does not return (language,
  * runtime, memory, tests passed, percentile) are not invented.
  */
@@ -101,9 +101,9 @@ export async function submissionHistory(studentId: Types.ObjectId, slug: string,
   ]);
   return {
     linked: true, verified: !!evidence,
-    /** Provider submission time of the earliest accepted submission Algora observed, when the provider gave one. */
+    /** Provider submission time of the earliest accepted submission CodeEdge observed, when the provider gave one. */
     solvedOn: evidence?.earliestObservedSolvedAt ?? null,
-    /** When Algora first confirmed the problem. Shown instead of "Solved on" when no submission time is known. */
+    /** When CodeEdge first confirmed the problem. Shown instead of "Solved on" when no submission time is known. */
     verifiedByAlgoraOn: evidence?.firstVerifiedAt ?? null,
     total,
     submissions: rows.map((r) => ({ submissionId: r.submissionId, status: 'ACCEPTED' as const, submittedAt: r.submittedAt ?? null, firstSeenAt: r.firstSeenAt ?? null, url: submissionUrl(r.submissionId) })),

@@ -187,7 +187,7 @@ attendanceRouter.get('/batch/:batchId/summary', async (req, res) => {
 
 attendanceRouter.get('/template', (_req, res) => {
   res.setHeader('content-type', 'text/csv; charset=utf-8');
-  res.setHeader('content-disposition', 'attachment; filename="algora-attendance-template.csv"');
+  res.setHeader('content-disposition', 'attachment; filename="codeedge-attendance-template.csv"');
   res.setHeader('cache-control', 'no-store');
   res.send(SAMPLE_ATTENDANCE_CSV);
 });

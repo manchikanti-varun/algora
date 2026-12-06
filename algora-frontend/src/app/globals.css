@@ -2,7 +2,7 @@
 @source "../";
 
 /*
- * Algora design tokens. Every colour is defined once with light-dark(), so a component written with these tokens is
+ * CodeEdge design tokens. Every colour is defined once with light-dark(), so a component written with these tokens is
  * correct in both themes automatically. Use the semantic utilities (bg-surface, text-fg-muted, border-line, bg-accent,
  * text-success-fg, ...) in components; do not use raw palette classes in new code.
  */
@@ -63,6 +63,14 @@
 }
 html[data-theme="light"] { color-scheme: light; }
 html[data-theme="dark"] { color-scheme: dark; }
+/* Brand images (components/BrandMark.tsx): show the version made for the active theme. "System" follows the OS setting. */
+.brand-dark { display: none; }
+html[data-theme="dark"] .brand-light { display: none; }
+html[data-theme="dark"] .brand-dark { display: block; }
+@media (prefers-color-scheme: dark) {
+  html:not([data-theme="light"]) .brand-light { display: none; }
+  html:not([data-theme="light"]) .brand-dark { display: block; }
+}
 
 @theme inline {
   --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;

@@ -131,7 +131,7 @@ studentRouter.get('/problems/:problemId', async (req, res) => {
 });
 /**
  * "Synced accepted submissions" for one problem, loaded on demand from the chapter page. The student is always the
- * authenticated user (no student id is accepted). Reads Algora's database only; it never contacts LeetCode.
+ * authenticated user (no student id is accepted). Reads CodeEdge's database only; it never contacts LeetCode.
  */
 const SLUG = z.string().trim().toLowerCase().max(120).regex(/^[a-z0-9]+(-[a-z0-9]+)*$/, 'Use a canonical problem slug');
 studentRouter.get('/submissions', async (req, res) => {
@@ -141,13 +141,13 @@ studentRouter.get('/submissions', async (req, res) => {
   res.json({
     slug, label: 'Synced accepted submissions', ...history,
     availableFields: ['status', 'submittedAt'],
-    note: 'Algora sees your most recent accepted submissions on each update. Older submissions outside that window may not appear; verified problems stay counted.',
+    note: 'CodeEdge sees your most recent accepted submissions on each update. Older submissions outside that window may not appear; verified problems stay counted.',
   });
 });
 /**
  * Student analytics for one batch-course, loaded on demand by the Progress page (not on the dashboard path). Same fresh
  * enrollment + visibility check and the same counting evidence as the dashboard; topics come from the shared catalog
- * metadata. Reads Algora's database only.
+ * metadata. Reads CodeEdge's database only.
  */
 studentRouter.get('/analytics', async (req, res) => {
   const { batchCourseId } = parse(z.object({ batchCourseId: objectId }), req.query);

@@ -42,7 +42,7 @@ async function endLink(id: Id, status: LinkStatus, reason: string, by?: Id, sess
 }
 
 export interface LinkOptions {
-  /** Student agreed to Algora reading this account's public accepted submissions. */
+  /** Student agreed to CodeEdge reading this account's public accepted submissions. */
   consent?: boolean;
   /** Set when an authorised trainer corrects the username on the student's standing consent. */
   by?: Id;
@@ -51,7 +51,7 @@ export interface LinkOptions {
 
 /**
  * Link (or change) a LeetCode username. No provider request is made: linking must work while synchronization is
- * unavailable. The username is NOT proof of account ownership; it is the account whose public submissions Algora reads.
+ * unavailable. The username is NOT proof of account ownership; it is the account whose public submissions CodeEdge reads.
  *
  * A change ends the previous link immediately (it stops being synchronized and stops counting) and creates a NEW link, so
  * evidence is never transferred to the new account.

@@ -98,7 +98,7 @@ export async function registerStudent(id: GoogleIdentity, input: StudentInput) {
       fullName: `${input.firstName} ${input.lastName}`, picture: id.picture, rollNumber: input.rollNumber, collegeId: college._id,
       mobile: input.mobile, leetcodeUsername, lastLoginAt: new Date(),
     }], { session });
-    // Linking is immediate: the username is the account whose public accepted submissions Algora reads. It is not treated
+    // Linking is immediate: the username is the account whose public accepted submissions CodeEdge reads. It is not treated
     // as proof of ownership, and no provider request is made at registration.
     await LeetcodeLink.create([{
       studentId: u._id, username: leetcodeUsername, usernameNorm: leetcodeUsername.toLowerCase(), status: 'LINKED', ...linkFlags('LINKED'),

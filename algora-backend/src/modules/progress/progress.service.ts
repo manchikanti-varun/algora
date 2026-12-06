@@ -51,7 +51,7 @@ export interface ScoreOpts { scoring?: Scoring; from?: Date; to?: Date; dateBasi
 
 /**
  * Evidence that counts: VERIFIED, counting source, belonging to the student's currently VERIFIED link, restricted to scope slugs.
- * Optional date range filters on firstVerifiedAt (when Algora first confirmed the problem).
+ * Optional date range filters on firstVerifiedAt (when CodeEdge first confirmed the problem).
  */
 export async function scoreStudents(studentIds: Types.ObjectId[], scope: Map<string, ScopeProblem>, scoringOrOpts?: Scoring | ScoreOpts): Promise<Map<string, StudentScore>> {
   const opts: ScoreOpts = scoringOrOpts && 'EASY' in scoringOrOpts ? { scoring: scoringOrOpts } : (scoringOrOpts as ScoreOpts) ?? {};
@@ -63,7 +63,7 @@ export async function scoreStudents(studentIds: Types.ObjectId[], scope: Map<str
   const q: Record<string, unknown> = { linkId: { $in: [...links.values()] }, slug: { $in: [...scope.keys()] }, status: 'VERIFIED', source: { $in: countingSources() } };
   if (opts.from || opts.to) {
     const range = { ...(opts.from ? { $gte: opts.from } : {}), ...(opts.to ? { $lte: opts.to } : {}) };
-    // 'verified': Algora first confirmed it in range. 'submitted': at least one OBSERVED accepted submission in range.
+    // 'verified': CodeEdge first confirmed it in range. 'submitted': at least one OBSERVED accepted submission in range.
     if (opts.dateBasis === 'submitted') q.observedAt = { $elemMatch: range };
     else q.firstVerifiedAt = range;
   }

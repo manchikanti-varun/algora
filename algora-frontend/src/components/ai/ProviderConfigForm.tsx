@@ -97,7 +97,8 @@ export function ProviderConfigForm({ workload, current, providerOptions, endpoin
       const editId = savedId;
       const saved = await api<{ _id: string; id?: string }>(`${base}/providers${editId ? `/${editId}` : ''}`, { method: editId ? 'PATCH' : 'POST',
         body: editId ? {
-          name: name.trim(), provider: 'GROQ', model: groqModel, plan, quotaGroup,
+          // The quick "Add Groq API key" form has no name field: keep the generated name (Student Key N) instead of sending a blank one.
+          ...(name.trim() ? { name: name.trim() } : {}), provider: 'GROQ', model: groqModel, plan, quotaGroup,
           ...(cleanKey ? { apiKey: cleanKey } : {}),
           organization: text('organization'), project: text('project'), quotaScope: text('quotaScope') || 'UNKNOWN',
           enabled: form.has('enabled'), backup: form.has('backup'), independent: form.has('independent'), paidApproved: form.has('paidApproved'),
@@ -134,7 +135,7 @@ export function ProviderConfigForm({ workload, current, providerOptions, endpoin
   }
 
   if (!current) return <Card title="Add Groq API key"
-    description={`${workload === 'STUDENT_MENTOR' ? 'Student AI' : 'Staff AI'} · Algora automatically assigns the provider, model and safe defaults.`}>
+    description={`${workload === 'STUDENT_MENTOR' ? 'Student AI' : 'Staff AI'} · CodeEdge automatically assigns the provider, model and safe defaults.`}>
     <form onSubmit={save} className="space-y-4">
       <SecretInput label="Groq API key" value={apiKey} onChange={setApiKey} required
         hint="Encrypted at rest. The key is trimmed before saving." />
@@ -171,7 +172,7 @@ export function ProviderConfigForm({ workload, current, providerOptions, endpoin
         </div>
         <Select name="plan" label="Plan" value={plan} onChange={(event) => setPlan(event.target.value)}
           options={[{ value: 'FREE', label: 'Free' }, { value: 'PAID', label: 'Paid' }]}
-          hint="Free is the default. Algora cannot verify provider billing." />
+          hint="Free is the default. CodeEdge cannot verify provider billing." />
       </div>
 
       <Checkbox name="enabled" label="Enable configuration" defaultChecked={current?.enabled ?? true}
@@ -229,7 +230,7 @@ export function ProviderConfigForm({ workload, current, providerOptions, endpoin
               <Input name="inputPerMillion" label="USD per million input tokens" type="number" min={0} step="any" defaultValue={current?.spending?.inputPerMillion} />
               <Input name="outputPerMillion" label="USD per million output tokens" type="number" min={0} step="any" defaultValue={current?.spending?.outputPerMillion} />
             </div>
-            <p className="mt-1 text-xs text-fg-subtle">Provide a daily cap and at least one per-million rate. Algora uses this only to estimate spend; it does not purchase credits.</p>
+            <p className="mt-1 text-xs text-fg-subtle">Provide a daily cap and at least one per-million rate. CodeEdge uses this only to estimate spend; it does not purchase credits.</p>
           </details>
         </div>
       </details>

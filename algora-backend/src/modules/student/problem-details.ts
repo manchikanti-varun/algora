@@ -14,7 +14,7 @@ export interface ProblemDetails {
   topics?: string[];
   /** Only when the catalog source says the problem is premium on LeetCode. */
   premium?: true;
-  /** Algora-authored hints exist and the student may use them (Ask AI is on for this chapter, even if the provider is down). */
+  /** CodeEdge-authored hints exist and the student may use them (Ask AI is on for this chapter, even if the provider is down). */
   hints?: true;
 }
 /**

@@ -18,7 +18,8 @@ import { customEndpoints, discoverModels, ProviderFailure, providerBase, provide
 
 const workloadSchema = z.enum(workloads);
 const configFields = z.object({
-  name: z.string().trim().min(1).max(80), model: z.string().trim().regex(/^[a-z0-9_./:-]{1,160}$/i),
+  // A blank name means "not given": create assigns Student/Staff Key N and an update keeps the current name.
+  name: z.preprocess((v) => (typeof v === 'string' && !v.trim() ? undefined : v), z.string().trim().min(1).max(80).optional()), model: z.string().trim().regex(/^[a-z0-9_./:-]{1,160}$/i),
   provider: z.enum(providerNames).optional(),
   endpoint: z.string().trim().max(120).nullable().optional(),
   organization: z.string().trim().max(80).optional(), project: z.string().trim().max(80).optional(),
@@ -360,8 +361,8 @@ adminAi.get('/usage/export', async (req, res) => {
   const values = rows.map((row) => exportFields.map((field) => row[field] instanceof Date ? (row[field] as Date).toISOString() : row[field]));
   await audit(req, 'ai.usage.export', { type: 'AiUsage', id: query.format }, { rows: rows.length });
   if (query.format === 'xlsx') {
-    res.attachment('algora-ai-usage.xlsx').type('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet').send(await toXlsx([...exportFields], values, 'AI usage'));
+    res.attachment('codeedge-ai-usage.xlsx').type('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet').send(await toXlsx([...exportFields], values, 'AI usage'));
   } else {
-    res.attachment('algora-ai-usage.csv').type('text/csv').send(toCsv([...exportFields], values));
+    res.attachment('codeedge-ai-usage.csv').type('text/csv').send(toCsv([...exportFields], values));
   }
 });

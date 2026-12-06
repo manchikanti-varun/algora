@@ -5,9 +5,9 @@ import { useEffect, type ReactNode } from 'react';
 import { LinkPending } from './async';
 import { cx } from './format';
 
-/** Sets the browser tab title ("Batches · Algora"). Every page calls this through PageHeader. */
+/** Sets the browser tab title ("Batches · CodeEdge"). Every page calls this through PageHeader. */
 export function usePageTitle(title: string | undefined) {
-  useEffect(() => { if (title) document.title = `${title} · Algora`; }, [title]);
+  useEffect(() => { if (title) document.title = `${title} · CodeEdge`; }, [title]);
 }
 
 export interface Crumb { label: ReactNode; href?: string }

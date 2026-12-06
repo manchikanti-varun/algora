@@ -5,7 +5,7 @@ import { AuthProvider } from '@/lib/auth';
 import { UIProvider } from '@/components/ui';
 
 // Read the persisted preference before the first paint. Only the three fixed theme values are accepted.
-const initTheme = "document.title=document.title||'Algora';try{var t=localStorage.getItem('algora.theme');if(t==='dark'||t==='light')document.documentElement.dataset.theme=t}catch{}";
+const initTheme = "document.title=document.title||'CodeEdge';try{var t=localStorage.getItem('algora.theme');if(t==='dark'||t==='light')document.documentElement.dataset.theme=t}catch{}";
 
 const geistSans = Geist({ variable: '--font-geist-sans', subsets: ['latin'] });
 const geistMono = Geist_Mono({ variable: '--font-geist-mono', subsets: ['latin'] });

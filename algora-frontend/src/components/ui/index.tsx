@@ -1,5 +1,5 @@
 /**
- * Algora design system. Import everything from '@/components/ui'.
+ * CodeEdge design system. Import everything from '@/components/ui'.
  * Tokens live in app/globals.css (bg-surface, text-fg-muted, border-line, bg-accent, text-success-fg, ...).
  * Status wording lives in lib/status.ts.
  */

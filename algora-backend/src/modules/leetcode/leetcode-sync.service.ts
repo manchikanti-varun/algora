@@ -145,7 +145,7 @@ async function doSync(studentId: string, trigger: Trigger, now: () => Date, opts
       const detail = probe === null ? 'ACCOUNT_PROBE_UNAVAILABLE' : !probe.exists ? 'NO_SUCH_PUBLIC_ACCOUNT' : (probe.calendarTotal ?? 0) > 0 ? 'INCOMPLETE_VISIBILITY' : 'NO_ACCEPTED_SUBMISSIONS';
       const status: SyncState = probe !== null && !probe.exists ? 'ACCOUNT_NOT_FOUND' : probe !== null && (probe.calendarTotal ?? 0) > 0 ? 'SUBMISSIONS_UNAVAILABLE' : 'NO_SUBMISSIONS_OBSERVED';
       const message = status === 'ACCOUNT_NOT_FOUND' ? 'LeetCode could not find that username. Check it in your profile.'
-        : status === 'SUBMISSIONS_UNAVAILABLE' ? 'LeetCode shows activity for this account but not its submissions, so Algora cannot verify them right now.'
+        : status === 'SUBMISSIONS_UNAVAILABLE' ? 'LeetCode shows activity for this account but not its submissions, so CodeEdge cannot verify them right now.'
         : 'No accepted submissions are visible on this account yet.';
       const waitSec = status === 'ACCOUNT_NOT_FOUND' ? 6 * 3600 : status === 'SUBMISSIONS_UNAVAILABLE' ? 3600 : undefined;
       // Only a confirmed-existing account with no accepted submissions is a (empty) success that moves the timer.

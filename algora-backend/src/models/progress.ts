@@ -124,7 +124,7 @@ const linkSchema = new Schema(
     lastValidatedAt: Date,
     linkedAt: Date,
     requestedAt: { type: Date, default: Date.now },
-    /** Student agreed to Algora reading this account's public accepted submissions. Required for any synchronization. */
+    /** Student agreed to CodeEdge reading this account's public accepted submissions. Required for any synchronization. */
     consentedAt: Date,
     endedAt: Date,
     endedReason: String,
@@ -162,13 +162,13 @@ const evidenceSchema = new Schema(
     provider: String, // provider of the most recent confirmation
     providers: { type: [String], default: [] }, // every provider that has confirmed this problem
     submissionId: { type: String, default: null }, // nullable: never fabricated
-    /** Earliest accepted submission timestamp Algora has OBSERVED. Not necessarily the student's first-ever accepted submission. */
+    /** Earliest accepted submission timestamp CodeEdge has OBSERVED. Not necessarily the student's first-ever accepted submission. */
     earliestObservedSolvedAt: Date,
     /** Most recent accepted submission timestamp observed. */
     latestObservedSolvedAt: Date,
     /** Distinct submission timestamps observed (for date-range reporting). */
     observedAt: { type: [Date], default: [] },
-    firstVerifiedAt: Date, // first time Algora confirmed this evidence
+    firstVerifiedAt: Date, // first time CodeEdge confirmed this evidence
     lastVerifiedAt: Date, // most recent confirmation
   },
   { timestamps: true },

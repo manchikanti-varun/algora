@@ -42,7 +42,7 @@ export async function buildDashboard(user: Pick<UserDoc, '_id' | 'sync' | 'leetc
   const ctx = ctxs.find((c) => String(c.bc._id) === batchCourseId) ?? (batchCourseId ? null : ctxs[0]);
   const sync = {
     status: user?.sync?.status ?? 'IDLE', lastSuccessAt: user?.sync?.lastSuccessAt ?? null, possibleGap: !!user?.sync?.possibleGap, hasUsername: !!user?.leetcodeUsername, link,
-    note: 'Problems are verified from accepted LeetCode submissions seen by Algora. A problem that is not shown as solved may still have been solved: it is simply not verified.',
+    note: 'Problems are verified from accepted LeetCode submissions seen by CodeEdge. A problem that is not shown as solved may still have been solved: it is simply not verified.',
   };
   if (!ctx) return { contexts, selected: null, sync, summary: null, chapters: [], difficulty: null };
 

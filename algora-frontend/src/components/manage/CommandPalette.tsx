@@ -50,10 +50,10 @@ export function CommandPalette({ destinations, onClose }: { destinations: Destin
   const fetching = input.trim().length >= 2 && (!ready || [students, batches, courses, problems].some((r) => r.loading));
   const open = (r: Row) => { if (r.external) window.open(r.href, '_blank', 'noopener,noreferrer'); else router.push(r.href); onClose(); };
   let index = -1;
-  return <Modal open wide title="Search Algora" onClose={onClose}>
+  return <Modal open wide title="Search CodeEdge" onClose={onClose}>
     <div className="relative">
       <Search size={16} aria-hidden className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-fg-subtle" />
-      <input type="search" autoFocus role="combobox" aria-expanded aria-controls="palette-results" aria-label="Search Algora" aria-activedescendant={flat[active] ? `palette-${active}` : undefined}
+      <input type="search" autoFocus role="combobox" aria-expanded aria-controls="palette-results" aria-label="Search CodeEdge" aria-activedescendant={flat[active] ? `palette-${active}` : undefined}
         value={input} onChange={(e) => { setInput(e.target.value.slice(0, 60)); setActive(0); }} placeholder="Search pages, students, batches, courses or problems"
         onKeyDown={(e) => {
           if (e.key === 'ArrowDown') { e.preventDefault(); setActive((a) => Math.min(flat.length - 1, a + 1)); }

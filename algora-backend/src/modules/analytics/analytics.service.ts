@@ -299,7 +299,7 @@ const dayKey = (d: Date) => new Date(d.getTime() + IST_MS).toISOString().slice(0
  * Completion by day, chapter and problem for each batch-course in scope, with the sync health of the same students next to
  * it, so a low number can be read correctly (missing link, stale or gap-flagged data). Trainers only see their own batches
  * (performanceRows -> scopedBatches). Reads stored evidence only; never contacts LeetCode.
- * A day counts a solve on the provider submission date when known, otherwise on the date Algora verified it.
+ * A day counts a solve on the provider submission date when known, otherwise on the date CodeEdge verified it.
  */
 export async function completionReport(u: UserDoc, f: Filters, days = 30) {
   const { rows, contexts } = await performanceRows(u, { ...f, q: undefined, verification: undefined, minPct: undefined, maxPct: undefined, syncFilter: undefined });

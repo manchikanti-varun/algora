@@ -110,7 +110,7 @@ export function ReplyCard({ turn }: { turn: Turn }) {
       )}
       <Disclosure className="!shadow-none" summary={<span className="text-xs font-medium text-fg-muted">Details</span>}>
         <dl className="grid gap-x-6 gap-y-2 text-xs sm:grid-cols-2">
-          <div><dt className="text-fg-subtle">Source</dt><dd className="text-fg">{published ? 'Published by your trainers' : turn.source === 'POLICY' ? 'Algora guidance policy' : 'AI mentor'}</dd></div>
+          <div><dt className="text-fg-subtle">Source</dt><dd className="text-fg">{published ? 'Published by your trainers' : turn.source === 'POLICY' ? 'CodeEdge guidance policy' : 'AI mentor'}</dd></div>
           <div><dt className="text-fg-subtle">Cost</dt><dd className="text-fg">{costLabel(turn)}</dd></div>
           <div><dt className="text-fg-subtle">Help type</dt><dd className="text-fg">{turn.mode}</dd></div>
           {turn.at && <div><dt className="text-fg-subtle">Time</dt><dd className="text-fg">{new Date(turn.at).toLocaleString()}</dd></div>}

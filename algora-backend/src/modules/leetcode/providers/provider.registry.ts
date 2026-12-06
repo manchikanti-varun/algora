@@ -40,7 +40,7 @@ const BASIS_STATEMENTS: Record<string, string> = {
   LICENSED_THIRD_PARTY: 'Access runs through a licensed third-party data provider.',
   INSTITUTIONAL: 'An institutional agreement covers this access.',
   COMMERCIAL: 'A commercial agreement covers this access.',
-  STUDENT_CONSENT: 'Each synchronized student consented in Algora to Algora reading their own public LeetCode profile. No LeetCode permission is claimed.',
+  STUDENT_CONSENT: 'Each synchronized student consented in CodeEdge to CodeEdge reading their own public LeetCode profile. No LeetCode permission is claimed.',
 };
 
 /** The single activation safeguard: a recorded access basis other than NONE. */

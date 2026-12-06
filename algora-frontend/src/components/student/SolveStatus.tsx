@@ -4,9 +4,9 @@ import { ButtonLink, cx } from '@/components/ui';
 import { useSync, type SyncView } from './SyncProvider';
 /**
  * One vocabulary for a problem's status on every student page.
- *   solved     Algora confirmed an accepted submission (the existing `verified` flag). Nothing else shows "Solved".
+ *   solved     CodeEdge confirmed an accepted submission (the existing `verified` flag). Nothing else shows "Solved".
  *   checking   not solved yet and a progress update is queued or running, so it may change shortly
- *   untracked  not solved and Algora cannot currently check (LeetCode not connected, sharing stopped, updates paused or off)
+ *   untracked  not solved and CodeEdge cannot currently check (LeetCode not connected, sharing stopped, updates paused or off)
  *   unsolved   not solved, and tracking works
  * Everything here reads the sync status the student shell already polls; nothing sends a request.
  */
@@ -23,8 +23,8 @@ export function useSolveState() {
 }
 const STYLE: Record<SolveState, { label: string; cls: string; icon: typeof CheckCircle2; hint?: string }> = {
   solved: { label: 'Solved', cls: 'bg-success-soft text-success-fg ring-success-line', icon: CheckCircle2 },
-  checking: { label: 'Checking…', cls: 'bg-info-soft text-info-fg ring-info-line', icon: RefreshCw, hint: 'A progress update is running. This changes to Solved if Algora finds an accepted submission.' },
-  untracked: { label: 'Not tracked', cls: 'bg-subtle text-fg-muted ring-line', icon: Lock, hint: 'Algora can’t check your LeetCode submissions right now.' },
+  checking: { label: 'Checking…', cls: 'bg-info-soft text-info-fg ring-info-line', icon: RefreshCw, hint: 'A progress update is running. This changes to Solved if CodeEdge finds an accepted submission.' },
+  untracked: { label: 'Not tracked', cls: 'bg-subtle text-fg-muted ring-line', icon: Lock, hint: 'CodeEdge can’t check your LeetCode submissions right now.' },
   unsolved: { label: 'Not solved', cls: 'bg-transparent text-fg-muted ring-line', icon: Circle },
 };
 /** Status badge. The word carries the meaning; icon and colour reinforce it. */
@@ -46,7 +46,7 @@ export function TrackingNotice({ className }: { className?: string }) {
     : view.link.state === 'CONSENT_WITHDRAWN'
       ? ['You stopped sharing submissions, so new solves aren’t marked.', <ButtonLink key="a" href="/student/profile#connected-accounts" size="sm" variant="secondary">Review</ButtonLink>]
       : view.link.state !== 'LINKED'
-        ? ['Connect your LeetCode account so Algora can mark problems as solved.', <ButtonLink key="a" href="/student/profile#connected-accounts" size="sm">Connect LeetCode</ButtonLink>]
+        ? ['Connect your LeetCode account so CodeEdge can mark problems as solved.', <ButtonLink key="a" href="/student/profile#connected-accounts" size="sm">Connect LeetCode</ButtonLink>]
         : ['Progress updates are paused. New solves are marked when they resume.', null];
   return (
     <div role="status" className={cx('flex flex-wrap items-center justify-between gap-2 rounded-lg border border-warning-line bg-warning-soft px-3 py-2 text-[13px] text-fg', className)}>

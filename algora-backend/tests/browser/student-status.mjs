@@ -97,7 +97,7 @@ try {
   const { page, apiLog } = s;
 
   // ---------------------------------------------------------------- chapter list
-  await step('chapter: header and rows say Solved / Not solved; Solved only where Algora confirmed it', async () => {
+  await step('chapter: header and rows say Solved / Not solved; Solved only where CodeEdge confirmed it', async () => {
     await page.goto(`${FE}/student/courses/${bcId}`);
     await page.getByRole('heading', { level: 1, name: 'QA Status Course' }).waitFor();
     const before = apiLog.length;
@@ -187,7 +187,7 @@ try {
     await page.evaluate(() => { document.documentElement.dataset.theme = 'system'; });
     await page.unroute('**/api/v1/leetcode/sync-status');
   });
-  await step('chapter: when Algora cannot track (account not connected) unsolved rows say Not tracked and one inline message says what to do', async () => {
+  await step('chapter: when CodeEdge cannot track (account not connected) unsolved rows say Not tracked and one inline message says what to do', async () => {
     await page.route('**/api/v1/leetcode/sync-status', async (route) => {
       const res = await route.fetch(); const j = await res.json();
       j.job = null; j.link = { ...j.link, state: 'UNLINKED' };
@@ -196,7 +196,7 @@ try {
     await page.goto(chapterUrl);
     await row(page, 'Climbing Stairs').getByText('Not tracked', { exact: true }).waitFor();
     assert(await row(page, 'Two Sum').getByText('Solved', { exact: true }).isVisible(), 'solved row changed when untracked');
-    await page.getByText('Connect your LeetCode account so Algora can mark problems as solved.').waitFor();
+    await page.getByText('Connect your LeetCode account so CodeEdge can mark problems as solved.').waitFor();
     assert(await page.getByRole('link', { name: 'Connect LeetCode' }).first().isVisible(), 'no way to act');
     for (const theme of ['light', 'dark']) {
       await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme);

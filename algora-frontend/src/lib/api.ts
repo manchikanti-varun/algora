@@ -68,7 +68,7 @@ async function request(path: string, init: { method?: string; body?: unknown; ti
     if (write) throw new ApiError(0, timedOut ? 'TIMEOUT' : 'NETWORK', UNCONFIRMED_MESSAGE, undefined, undefined, true);
     throw new ApiError(0, timedOut ? 'TIMEOUT' : 'NETWORK', timedOut
       ? 'This took too long to load. Check your connection and try again.'
-      : 'Couldn’t reach Algora. Check your connection and try again.');
+      : 'Couldn’t reach CodeEdge. Check your connection and try again.');
   } finally {
     clearTimeout(timer);
     init.signal?.removeEventListener('abort', cancel);
@@ -85,7 +85,7 @@ async function fail(res: Response, revision: number, write = false): Promise<nev
   const retryAfterMs = retryAfter && /^\d+$/.test(retryAfter) ? Number(retryAfter) * 1000 : retryAfter ? Date.parse(retryAfter) - Date.now() : NaN;
   const message = res.status === 429 && !data?.reason
     ? 'We’re receiving a lot of requests. Please try again in a moment.'
-    : e.message ?? (res.status >= 502 && res.status <= 504 ? 'Algora is taking too long to respond. Try again in a moment.' : 'Something went wrong. Please try again.');
+    : e.message ?? (res.status >= 502 && res.status <= 504 ? 'CodeEdge is taking too long to respond. Try again in a moment.' : 'Something went wrong. Please try again.');
   throw new ApiError(res.status, e.code ?? 'ERROR', message, e.details ?? data, Number.isFinite(retryAfterMs) ? Math.max(0, retryAfterMs) : undefined);
 }
 const path401 = (res: Response) => !res.url.endsWith('/auth/me') && !res.url.includes('/auth/google');
@@ -135,7 +135,7 @@ async function run<T>(path: string, init: { method?: string; body?: unknown; cac
   const value = await res.json().catch(() => {
     if (read && init.signal?.aborted) throw new ApiError(0, 'CANCELLED', 'Cancelled');
     // The status said success but the body never arrived intact: for a write the outcome is unknown.
-    throw new ApiError(0, 'NETWORK', read ? 'Couldn’t reach Algora. Check your connection and try again.' : UNCONFIRMED_MESSAGE, undefined, undefined, !read);
+    throw new ApiError(0, 'NETWORK', read ? 'Couldn’t reach CodeEdge. Check your connection and try again.' : UNCONFIRMED_MESSAGE, undefined, undefined, !read);
   }) as T;
   if (read && init.cache && revision === generation) {
     cache.delete(path);

@@ -106,6 +106,19 @@ describe('AI integration', () => {
     })).toEqual({ allowed: false, reason: 'CHAPTER_DISABLED' });
   });
 
+  it('lets the quick Add Groq API key form retry with a new key after a failed test (blank name keeps the generated name)', async () => {
+    const admin = await login(tok('admin-ai', 'admin@example.com'));
+    const created = await admin.call('post', `${manage}/providers`, { workload: studentWork, apiKey: key('w') });
+    expect(created.status).toBe(201);
+    expect(created.body.name).toBe('Student Key 1');
+    // What the form sends on the second "Save and test": an update with the corrected key and no display name.
+    const retried = await admin.call('patch', `${manage}/providers/${created.body._id}`, {
+      name: '', provider: 'GROQ', model: 'openai/gpt-oss-20b', plan: 'FREE', quotaGroup: 'student-groq', apiKey: key('r'),
+    });
+    expect(retried.status, JSON.stringify(retried.body)).toBe(200);
+    expect(retried.body).toMatchObject({ name: 'Student Key 1', masked: `••••${key('r').slice(-4)}` });
+    expect((await admin.call('patch', `${manage}/providers/${created.body._id}`, { name: 'x'.repeat(81) })).status).toBe(400);
+  });
   it('encrypts credentials, limits slots, independently activates workloads, and masks API responses', async () => {
     const admin = await login(tok('admin-ai', 'admin@example.com'));
     const first = await configure(admin, studentWork, 'a');
@@ -259,7 +272,7 @@ describe('AI integration', () => {
     expect((await w.trainer.call('patch', `${prep}/material`, { ...w.scope, version: material.version, status: 'READY' })).status).toBe(200);
     expect((await w.trainer.call('post', `${prep}/generate`, { ...w.scope, action: 'chapter' })).body.job).toBeNull();
     const exportResponse = await w.trainer.call('get', `${prep}/export?chapterId=${w.chapter._id}`);
-    expect(exportResponse.text).toContain('ALGORA STAFF ONLY');
+    expect(exportResponse.text).toContain('CODEEDGE STAFF ONLY');
     expect(outgoing).toHaveLength(2);
     expect(await AiUsage.countDocuments({ outbound: true, total: 300 })).toBe(2);
     expect((await w.trainer.call('post', `${prep}/generate`, { ...w.scope, action: 'section', section: 'dryRuns' })).status).toBe(400);

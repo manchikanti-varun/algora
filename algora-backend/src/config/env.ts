@@ -24,7 +24,7 @@ const schema = z.object({
 
 /**
  * Access bases that activate real providers. The first five are upstream authorizations. STUDENT_CONSENT records that each
- * synchronized student consented, inside Algora, to Algora reading their own public LeetCode profile; it makes no claim that
+ * synchronized student consented, inside CodeEdge, to CodeEdge reading their own public LeetCode profile; it makes no claim that
  * LeetCode authorized the access. NONE keeps every real provider inactive.
  */
 export const EXTERNAL_BASES = ['TERMS', 'WRITTEN_PERMISSION', 'LICENSED_THIRD_PARTY', 'INSTITUTIONAL', 'COMMERCIAL'] as const;
@@ -37,7 +37,7 @@ const integrationSchema = z.object({
   LEETCODE_SYNC_INTERVAL_MINUTES: z.coerce.number().int().min(5).default(30),
   /**
    * THE production activation safeguard (the only one). It is not a LeetCode credential: the GraphQL endpoint needs none.
-   * It records the basis on which Algora may read a student's public submissions: an upstream authorization, or the
+   * It records the basis on which CodeEdge may read a student's public submissions: an upstream authorization, or the
    * student's own recorded consent (STUDENT_CONSENT), which claims no LeetCode permission. NONE keeps every real provider
    * inactive. Internal risk acceptance is not upstream authorization and is not a value.
    */

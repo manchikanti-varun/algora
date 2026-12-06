@@ -92,7 +92,7 @@ try {
     await admin.page.getByRole('heading', { name: 'Overview', level: 1 }).waitFor();
     await admin.page.getByText('Welcome, Ada', { exact: false }).waitFor();
     await admin.page.getByText('Progress updates are off, so progress will not change').waitFor(); // integration issue on the Overview
-    assert((await admin.page.title()) === 'Overview · Algora', `title=${await admin.page.title()}`);
+    assert((await admin.page.title()) === 'Overview · CodeEdge', `title=${await admin.page.title()}`);
     await shot(admin.page, '01-admin-dashboard');
   });
   await step('Session cookie is HttpOnly, SameSite=Lax, not readable by JS', async () => {
@@ -318,8 +318,8 @@ try {
     for (const [person, visible] of [[admin, true], [trainer, false]]) {
       const p = person.page;
       await p.keyboard.press('Control+k');
-      const dialog = p.getByRole('dialog', { name: 'Search Algora' });
-      const field = dialog.getByRole('combobox', { name: 'Search Algora' });
+      const dialog = p.getByRole('dialog', { name: 'Search CodeEdge' });
+      const field = dialog.getByRole('combobox', { name: 'Search CodeEdge' });
       const batchResults = p.waitForResponse((response) => response.url().includes('/api/v1/batches?q=JNTU+Bootcamp'));
       await field.fill('JNTU Bootcamp');
       const result = await (await batchResults).json();
@@ -379,7 +379,7 @@ try {
     await p.getByText('Progress updates are not available yet').waitFor();
     await p.getByText('Progress updates unavailable').first().waitFor(); // header text instead of an update button
     assert(!(await p.getByRole('button', { name: /Update progress/ }).count()), 'update button shown while updates are unavailable');
-    assert((await p.title()) === 'Home · Algora', `title=${await p.title()}`);
+    assert((await p.title()) === 'Home · CodeEdge', `title=${await p.title()}`);
     await shot(p, '06-student-dashboard');
   });
   await step('Usability: a first-time student finds the course and opens an assigned problem without guidance', async () => {

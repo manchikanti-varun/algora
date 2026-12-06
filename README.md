@@ -1,18 +1,18 @@
-# Algora
+# CodeEdge
 
 **Practice with a plan. See your progress.**
 
-## What Algora is
+## What CodeEdge is
 
-Algora helps colleges run structured coding bootcamps and data structures and algorithms (DSA) programs. Trainers organize a course into chapters and release those chapters to a batch of students as the program moves forward. Students get a clear path from what they learned in class to problems they practice on their own. Trainers and coordinators can see who is keeping up and who needs help.
+CodeEdge helps colleges run structured coding bootcamps and data structures and algorithms (DSA) programs. Trainers organize a course into chapters and release those chapters to a batch of students as the program moves forward. Students get a clear path from what they learned in class to problems they practice on their own. Trainers and coordinators can see who is keeping up and who needs help.
 
 ## Why we built it
 
-Bootcamps often run on spreadsheets, shared problem lists and paper attendance sheets. Trainers cannot easily tell which students are stuck, and students are not sure what to practice next. Algora puts the course plan, practice, progress and attendance in one place, so each person sees what they need.
+Bootcamps often run on spreadsheets, shared problem lists and paper attendance sheets. Trainers cannot easily tell which students are stuck, and students are not sure what to practice next. CodeEdge puts the course plan, practice, progress and attendance in one place, so each person sees what they need.
 
-## Who uses Algora
+## Who uses CodeEdge
 
-Algora has three kinds of accounts. Everyone signs in with a Google account.
+CodeEdge has three kinds of accounts. Everyone signs in with a Google account.
 
 - **Students** join a batch, follow the course and practice.
 - **Trainers** run their own batches. A trainer account is created only after an admin approves the trainer's request.
@@ -50,9 +50,9 @@ Trainers see only the batches they are assigned to, and the students in those ba
 
 ## LeetCode
 
-Algora's only platform integration is with LeetCode. It supports the following:
+CodeEdge's only platform integration is with LeetCode. It supports the following:
 
 - **Problems.** Problems in a course must be LeetCode problems, added by their `leetcode.com/problems/...` link. Problem numbers, topics and difficulty come from an imported problem library.
-- **Verified solves.** A student links their LeetCode username and agrees to let Algora read it. A trainer or admin approves the link. Algora then reads the student's public list of recently accepted submissions. It reads only the problem and the time of acceptance, and never reads code, passwords or private data. A problem counts as solved only when an accepted submission matches an assigned problem.
+- **Verified solves.** A student links their LeetCode username and agrees to let CodeEdge read it. A trainer or admin approves the link. CodeEdge then reads the student's public list of recently accepted submissions. It reads only the problem and the time of acceptance, and never reads code, passwords or private data. A problem counts as solved only when an accepted submission matches an assigned problem.
 - **Updates.** Updates run automatically during the bootcamp's set hours. A student can also request an update. LeetCode shows only a student's latest 20 accepted submissions, so a long gap between updates can leave a student's progress incomplete. The leaderboard notes that students with an incomplete update may rank lower than their real activity.
-- **Control and privacy.** Admins can switch the connection on or off and check its health. Students can withdraw consent, which deletes their LeetCode data in Algora. Student pages never contact LeetCode directly.
+- **Control and privacy.** Admins can switch the connection on or off and check its health. Students can withdraw consent, which deletes their LeetCode data in CodeEdge. Student pages never contact LeetCode directly.

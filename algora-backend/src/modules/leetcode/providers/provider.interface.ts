@@ -38,7 +38,7 @@ export interface FetchResult {
 export interface AccountProbeResult { exists: boolean; calendarTotal: number | null }
 
 /**
- * Whether Algora may use this data source, and on what basis. `basis` describes OUR arrangement; it is never a claim that
+ * Whether CodeEdge may use this data source, and on what basis. `basis` describes OUR arrangement; it is never a claim that
  * LeetCode itself issued a credential or key.
  */
 export interface Authorization { authorized: boolean; reason?: string; basis?: AccessBasis }

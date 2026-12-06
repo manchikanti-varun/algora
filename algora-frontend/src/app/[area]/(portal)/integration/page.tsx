@@ -150,7 +150,7 @@ export default function Page() {
       {d.queue.queueDepth > 0 && d.queue.activeJobs === 0 && d.queue.oldestQueuedAgeSec > 120 && <Notice tone="warn" title="Queued jobs are not being processed">
         {d.queue.queueDepth} job(s) have been waiting for {Math.round(d.queue.oldestQueuedAgeSec / 60)} minutes with nothing running. The worker process may be down, or this instance has LEETCODE_SCHEDULER_ENABLED=false and no worker service is running. Start a worker or set the scheduler back on; queued jobs are picked up automatically and are not lost.
       </Notice>}
-      {d.upstream.blocked && <Notice tone="error" title="LeetCode is restricting or unavailable">Reason: {d.upstream.reason?.replace(/_/g, ' ').toLowerCase()}. Every provider that depends on LeetCode is paused until {fmtDateTime(d.upstream.blockedUntil)}. Algora does not switch providers to get around a LeetCode restriction.</Notice>}
+      {d.upstream.blocked && <Notice tone="error" title="LeetCode is restricting or unavailable">Reason: {d.upstream.reason?.replace(/_/g, ' ').toLowerCase()}. Every provider that depends on LeetCode is paused until {fmtDateTime(d.upstream.blockedUntil)}. CodeEdge does not switch providers to get around a LeetCode restriction.</Notice>}
       {d.providers.some((p) => p.transportKind === 'mock' && p.envEnabled) && <Notice tone="info">A development mock provider is active in this environment. Its data never counts in production.</Notice>}
       <section aria-label="Status summary" className="rounded-lg border border-line bg-surface p-4">
         <p className="text-[13px] text-fg-muted">Are progress updates working?</p>
@@ -188,7 +188,7 @@ export default function Page() {
 function SyncHistoryTab() {
   const [u, setU] = useUrlState({ hpage: '1' });
   const page = Number(u.hpage) || 1;
-  // Loaded only when this tab is opened. Reads Algora's own log; it never contacts LeetCode.
+  // Loaded only when this tab is opened. Reads CodeEdge's own log; it never contacts LeetCode.
   const h = useApi<Paged<SyncLog>>(`/audit-logs/sync-logs${qs({ page, pageSize: 25 })}`, { keep: true });
   return (
     <Card flush title="Sync history" description="Recent update runs, newest first. Logs are kept for 60 days.">

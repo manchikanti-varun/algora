@@ -10,17 +10,17 @@ export interface SubmissionHistory {
   submissions: { submissionId: string; status: 'ACCEPTED'; submittedAt: string | null; firstSeenAt: string | null; url: string | null }[];
 }
 
-/** "Solved on" only when LeetCode gave a submission time; otherwise the date Algora confirmed the solve. */
+/** "Solved on" only when LeetCode gave a submission time; otherwise the date CodeEdge confirmed the solve. */
 export function solvedLabel(e: { solvedOn?: string | null; earliestObservedSolvedAt?: string | null; verifiedByAlgoraOn?: string | null; firstVerifiedAt?: string | null } | null | undefined) {
   const solved = e?.solvedOn ?? e?.earliestObservedSolvedAt ?? null;
   if (solved) return { label: 'Solved on', at: solved };
   const verified = e?.verifiedByAlgoraOn ?? e?.firstVerifiedAt ?? null;
-  return verified ? { label: 'Confirmed by Algora on', at: verified } : null;
+  return verified ? { label: 'Confirmed by CodeEdge on', at: verified } : null;
 }
 
 /**
  * Synced accepted submissions for one problem, shown on request (inside the history dialog). Mounted only when opened;
- * reads Algora's database only, never LeetCode. Only fields the provider returns are shown.
+ * reads CodeEdge's database only, never LeetCode. Only fields the provider returns are shown.
  */
 export function SubmissionDetails({ slug }: { slug: string }) {
   const h = useApi<SubmissionHistory>(`/student/submissions${qs({ slug })}`);
@@ -28,7 +28,7 @@ export function SubmissionDetails({ slug }: { slug: string }) {
   if (!h.data) return <p role="status" className="flex items-center gap-2 text-sm text-fg-muted"><Spinner /> Loading submissions…</p>;
   const d = h.data;
   if (!d.linked) return <p className="text-sm text-fg-muted">Connect your LeetCode account to see synced submissions.</p>;
-  if (!d.submissions.length) return <EmptyState compact title="No synced submissions" body={d.verified ? 'This problem is solved and counts. Algora has no individual submission recorded for it.' : 'Accepted submissions appear after your next progress update.'} />;
+  if (!d.submissions.length) return <EmptyState compact title="No synced submissions" body={d.verified ? 'This problem is solved and counts. CodeEdge has no individual submission recorded for it.' : 'Accepted submissions appear after your next progress update.'} />;
   return (
     <div className="space-y-2">
       <ul className="divide-y divide-line text-sm">

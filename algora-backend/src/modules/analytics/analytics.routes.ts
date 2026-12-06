@@ -188,7 +188,7 @@ reportsRouter.get('/export', async (req, res) => {
   }
   await audit(req, 'report.export', { type: 'Report', id: f.type }, { filters: { ...f, type: undefined, format: undefined }, rows: data.length });
   const suffix = f.studentId && f.type === 'student' ? `-${data[0]?.[0] ?? 'student'}` : '';
-  const base = `algora-${f.type}${suffix}-report-${new Date().toISOString().slice(0, 10)}`.replace(/[^A-Za-z0-9._-]+/g, '-');
+  const base = `codeedge-${f.type}${suffix}-report-${new Date().toISOString().slice(0, 10)}`.replace(/[^A-Za-z0-9._-]+/g, '-');
   res.setHeader('cache-control', 'no-store');
   if (f.format === 'xlsx') {
     res.setHeader('content-type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
