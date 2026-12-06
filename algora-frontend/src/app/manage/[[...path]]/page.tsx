@@ -4,7 +4,8 @@ import { useEffect } from 'react';
 import { WrongPortal } from '@/components/Shell';
 import { PageSkeleton } from '@/components/ui';
 import { useAuth } from '@/lib/auth';
-import { legacyLoginPortal, legacyManageTarget, loginHref } from '@/lib/nav';
+import { legacyLoginPortal, legacyManageTarget, loginHref, portalOf, portalHref } from '@/lib/nav';
+import { currentOrigin, go } from '@/lib/go';
 /**
  * Old bookmarks and shared links. Trainers and admins used to share /manage/*; they now have /trainer/* and /admin/*.
  * Which one applies depends on who is signed in, so the move happens here in the browser. The path, dynamic ids and the
@@ -18,7 +19,7 @@ export default function LegacyManage() {
     if (loading) return;
     const { pathname, search } = window.location;
     if (user) {
-      if (user.role !== 'STUDENT') router.replace(`${legacyManageTarget(user.role, pathname)}${search}`);
+      if (user.role !== 'STUDENT') go(router, portalHref(portalOf(user.role), `${legacyManageTarget(user.role, pathname)}${search}`, currentOrigin()));
       return;
     }
     router.replace(loginHref(legacyLoginPortal(pathname), signedOut ? null : `${pathname}${search}`, expired));

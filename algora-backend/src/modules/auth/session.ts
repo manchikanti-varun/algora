@@ -42,7 +42,8 @@ export function setSessionCookie(res: Response, token: string) {
   res.cookie(SESSION_COOKIE, token, {
     httpOnly: true,
     secure: env.isProd,
-    sameSite: 'lax', // frontend proxies /api/v1 so the cookie is first-party
+    // First-party either way: the frontend proxies /api/v1, or the API is a subdomain of the same site (api.codeedge.tech).
+    sameSite: 'lax',
     maxAge: TTL_MS,
     path: '/',
   });

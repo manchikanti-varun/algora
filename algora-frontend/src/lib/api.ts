@@ -1,3 +1,12 @@
+import { API_ORIGIN } from './nav';
+/**
+ * Where API requests go. Without NEXT_PUBLIC_API_URL they use this site's /api/v1, which Vercel proxies to the backend.
+ * With it, the browser calls the API site directly (for example api.codeedge.tech) and sends the session cookie with each
+ * request. The API and the role sites share one parent domain, so the cookie stays first-party.
+ */
+const API_BASE = `${API_ORIGIN ?? ''}/api/v1`;
+/** Absolute or relative URL of an API path, for links that the browser opens itself (file downloads). */
+export const apiUrl = (path: string) => `${API_BASE}${path}`;
 export class ApiError extends Error {
   constructor(public status: number, public code: string, message: string, public details?: unknown, public retryAfterMs?: number, public unconfirmed = false) {
     super(message);
@@ -62,7 +71,7 @@ async function request(path: string, init: { method?: string; body?: unknown; ti
   const cancel = () => controller.abort();
   if (!write) init.signal?.addEventListener('abort', cancel, { once: true });
   try {
-    return await fetch(`/api/v1${path}`, { method, headers, credentials: 'same-origin', signal: controller.signal, body: init.body !== undefined ? JSON.stringify(init.body) : undefined });
+    return await fetch(apiUrl(path), { method, headers, credentials: API_ORIGIN ? 'include' : 'same-origin', signal: controller.signal, body: init.body !== undefined ? JSON.stringify(init.body) : undefined });
   } catch {
     if (!write && !timedOut && init.signal?.aborted) throw new ApiError(0, 'CANCELLED', 'Cancelled');
     if (write) throw new ApiError(0, timedOut ? 'TIMEOUT' : 'NETWORK', UNCONFIRMED_MESSAGE, undefined, undefined, true);

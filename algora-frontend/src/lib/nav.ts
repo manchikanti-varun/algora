@@ -53,6 +53,48 @@ export function legacyLoginPortal(pathname: string): StaffArea {
   const first = pathname.slice(LEGACY_MANAGE.length).split('/').filter(Boolean)[0];
   return first && ADMIN_ONLY_SEGMENTS.includes(first) ? 'admin' : 'trainer';
 }
+// ------------------------------------------------------------------------------------------------- role sites
+/*
+ * Optional: each role on its own site (students on codeedge.tech, trainer.codeedge.tech, admin.codeedge.tech) with the API on
+ * its own subdomain. Configured with NEXT_PUBLIC_STUDENT_ORIGIN, NEXT_PUBLIC_TRAINER_ORIGIN, NEXT_PUBLIC_ADMIN_ORIGIN and
+ * NEXT_PUBLIC_API_URL. With none of them set, every role is served from one site, exactly as before.
+ * The paths stay the same either way (/student/..., /trainer/..., /admin/...): only the site in front of them changes.
+ */
+export type PortalOrigins = Partial<Record<Portal, string | null>>;
+/** The scheme, host and port of a URL, or null when it is not set or not a valid http(s) URL. */
+export function originOf(value: string | null | undefined): string | null {
+  if (!value) return null;
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' || url.protocol === 'http:' ? url.origin : null;
+  } catch { return null; }
+}
+// Written out one by one so Next.js can inline each NEXT_PUBLIC_ value into the browser bundle.
+export const ROLE_ORIGINS: PortalOrigins = {
+  student: originOf(process.env.NEXT_PUBLIC_STUDENT_ORIGIN),
+  trainer: originOf(process.env.NEXT_PUBLIC_TRAINER_ORIGIN),
+  admin: originOf(process.env.NEXT_PUBLIC_ADMIN_ORIGIN),
+};
+export const API_ORIGIN = originOf(process.env.NEXT_PUBLIC_API_URL);
+/** True when every role has its own site. Each site then shows only its own role (no links to the other sign-ins). */
+export const roleSites = (origins: PortalOrigins = ROLE_ORIGINS) => PORTALS.every((p) => !!origins[p]);
+/** The role a request's host serves in role-site mode, or null when this host is not one of the configured role sites. */
+export function portalOfHost(host: string | null | undefined, origins: PortalOrigins = ROLE_ORIGINS): Portal | null {
+  if (!host || !roleSites(origins)) return null;
+  const wanted = host.toLowerCase();
+  return PORTALS.find((p) => new URL(origins[p]!).host === wanted) ?? null;
+}
+/**
+ * Link or redirect target for a path of `portal`. On that portal's own site (or when role sites are off) it is the path;
+ * from another role's site it is the absolute URL on the right site. `currentOrigin` is the browser's location.origin.
+ */
+export function portalHref(portal: Portal, path: string, currentOrigin?: string | null, origins: PortalOrigins = ROLE_ORIGINS): string {
+  const target = roleSites(origins) ? origins[portal] : null;
+  return target && target !== currentOrigin ? `${target}${path}` : path;
+}
+/** A role's home page, on the role's own site. */
+export const homeHref = (role: PortalRole, currentOrigin?: string | null, origins: PortalOrigins = ROLE_ORIGINS) =>
+  portalHref(portalOf(role), homeOf(role), currentOrigin, origins);
 /** Sign-in URL for a portal that remembers where the user was going. */
 export function loginHref(portal: Portal, current: string | null, expired = false): string {
   const params = new URLSearchParams();

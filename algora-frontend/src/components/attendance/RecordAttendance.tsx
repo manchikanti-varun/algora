@@ -8,7 +8,7 @@ import {
   Notice, Pagination, Select, StatusBadge, Tabs, Textarea, useToast, DataTable, EmptyState, type Column,
 } from '@/components/ui';
 import { useApi } from '@/hooks/useApi';
-import { api, ApiError, errorMessage } from '@/lib/api';
+import { api, ApiError, apiUrl, errorMessage } from '@/lib/api';
 import {
   attendanceStatusLabel, fmtAttendanceDate, localNowTime, localToday, sessionLabel,
   type AttendanceCounts, type ClassifiedRow, type PreviewResult, type PresentEntry, type RosterStudent, type SessionType,
@@ -123,8 +123,7 @@ export function RecordAttendance({ batchId: fixedBatchId, batchName, onRecorded 
                 <Button type="button" variant="secondary" icon={<FileUp size={15} aria-hidden />} onClick={() => fileRef.current?.click()}>Choose CSV file</Button>
                 {csv && <Button type="button" variant="ghost" size="sm" icon={<RotateCcw size={14} aria-hidden />} onClick={() => { setCsv(''); setFileName(''); setPreview(null); if (fileRef.current) fileRef.current.value = ''; }}>Remove</Button>}
                 {/* A file download from the API, not a page navigation, so a plain anchor is correct. */}
-                {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
-                <a className="inline-flex items-center gap-1 text-[13px] font-medium text-accent-fg hover:underline" href="/api/v1/attendance/template">
+                <a className="inline-flex items-center gap-1 text-[13px] font-medium text-accent-fg hover:underline" href={apiUrl('/attendance/template')}>
                   <Download size={14} aria-hidden />Sample CSV
                 </a>
               </div>

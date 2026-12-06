@@ -5,6 +5,8 @@ import type { NextConfig } from "next";
 const BACKEND_URL = process.env.BACKEND_URL ?? "http://localhost:5100";
 const GOOGLE_CLIENT_ID = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID;
 const isDev = process.env.NODE_ENV === "development";
+// Optional role sites (see src/lib/nav.ts): the browser then calls the API site directly, so the security policy must allow it.
+const API_ORIGIN = (() => { try { return process.env.NEXT_PUBLIC_API_URL ? new URL(process.env.NEXT_PUBLIC_API_URL).origin : null; } catch { return null; } })();
 
 // Fail the Vercel production build instead of shipping a frontend that silently points at localhost or cannot sign in.
 if (process.env.VERCEL_ENV === "production") {
@@ -23,7 +25,7 @@ const csp = [
   "style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style",
   "img-src 'self' blob: data: https://lh3.googleusercontent.com",
   "font-src 'self'",
-  "connect-src 'self' https://accounts.google.com/gsi/",
+  `connect-src 'self'${API_ORIGIN ? ` ${API_ORIGIN}` : ""} https://accounts.google.com/gsi/`,
   "frame-src https://accounts.google.com/gsi/",
   "object-src 'none'",
   "base-uri 'self'",

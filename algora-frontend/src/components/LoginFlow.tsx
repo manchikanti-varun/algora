@@ -4,7 +4,8 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { api, errorMessage } from '@/lib/api';
 import { useAuth, type SessionUser } from '@/lib/auth';
-import { homeOf, safeNext, type Portal } from '@/lib/nav';
+import { portalOf, portalHref, roleSites, safeNext, type Portal } from '@/lib/nav';
+import { currentOrigin, go, homeOfHere } from '@/lib/go';
 import { GoogleSignIn } from './GoogleSignIn';
 import { BrandLogo } from './BrandMark';
 import { ThemePicker } from './ThemePicker';
@@ -41,7 +42,12 @@ export function LoginFlow({ mode, expired, next }: { mode: Portal; expired?: boo
   const [collegeId, setCollegeId] = useState('');
   const [collegeName, setCollegeName] = useState('');
   // Return to the page the user was heading to when their role may open it, otherwise to their own home.
-  useEffect(() => { if (user) router.replace(safeNext(next, user.role) ?? homeOf(user.role)); }, [user, next, router]);
+  // A role signing in on another role's site (for example a trainer on the student site) is sent to their own site.
+  useEffect(() => {
+    if (!user) return;
+    const back = safeNext(next, user.role);
+    go(router, back ? portalHref(portalOf(user.role), back, currentOrigin()) : homeOfHere(user.role));
+  }, [user, next, router]);
   const keepNext = safeNext(next) ? `?next=${encodeURIComponent(safeNext(next)!)}` : '';
   const MESSAGES: Record<string, string> = {
     rollNumber: 'Enter exactly 10 letters or digits.',
@@ -170,9 +176,10 @@ export function LoginFlow({ mode, expired, next }: { mode: Portal; expired?: boo
             </form>
           )}
         </div>
-        <p className="mt-4 flex flex-wrap justify-center gap-x-4 gap-y-1 text-center text-sm text-fg-muted">
+        {/* With a site per role, each site shows only its own sign-in: students never see trainer or admin links. */}
+        {!roleSites() && <p className="mt-4 flex flex-wrap justify-center gap-x-4 gap-y-1 text-center text-sm text-fg-muted">
           {OTHER_LOGINS[mode].map((o) => <Link key={o.portal} className="font-medium text-accent-fg hover:underline" href={`/${o.portal}/login${keepNext}`}>{o.label}</Link>)}
-        </p>
+        </p>}
       </div>
     </main>
   );

@@ -1,7 +1,7 @@
 // Run: node --test tests/nav.test.mjs   (Node 22.18+ strips TypeScript types natively)
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { fromLabel, homeOf, legacyLoginPortal, legacyManageTarget, loginHref, portalOf, portalOfPath, safeNext, withFrom } from '../src/lib/nav.ts';
+import { fromLabel, homeHref, homeOf, legacyLoginPortal, legacyManageTarget, loginHref, originOf, portalHref, portalOf, portalOfHost, portalOfPath, roleSites, safeNext, withFrom } from '../src/lib/nav.ts';
 test('accepts internal paths inside the role portal and keeps the query', () => {
   assert.equal(safeNext('/student/chapters/abc?batchCourseId=1&ai=2', 'STUDENT'), '/student/chapters/abc?batchCourseId=1&ai=2');
   assert.equal(safeNext('/trainer/batches/b1/feedback?chapter=c1', 'TRAINER'), '/trainer/batches/b1/feedback?chapter=c1');
@@ -67,4 +67,32 @@ test('withFrom and labels use the new prefixes', () => {
   assert.equal(fromLabel('/trainer/batches/1/students'), 'Batch students');
   assert.equal(fromLabel('/admin/integration'), 'Integrations');
   assert.equal(fromLabel('/trainer/unknown'), 'Back');
+});
+
+const SITES = { student: 'https://codeedge.tech', trainer: 'https://trainer.codeedge.tech', admin: 'https://admin.codeedge.tech' };
+test('role sites are on only when every role has a valid site', () => {
+  assert.equal(roleSites(SITES), true);
+  assert.equal(roleSites({ ...SITES, admin: null }), false);
+  assert.equal(roleSites({}), false);
+  assert.equal(originOf('https://codeedge.tech/some/path?x=1'), 'https://codeedge.tech');
+  for (const bad of ['', null, undefined, 'codeedge.tech', 'javascript:alert(1)', 'ftp://codeedge.tech']) assert.equal(originOf(bad), null, String(bad));
+});
+test('each host serves exactly its own role', () => {
+  assert.equal(portalOfHost('codeedge.tech', SITES), 'student');
+  assert.equal(portalOfHost('trainer.codeedge.tech', SITES), 'trainer');
+  assert.equal(portalOfHost('ADMIN.codeedge.tech', SITES), 'admin');
+  for (const other of ['algora-one-wine.vercel.app', 'localhost:3000', 'evil.codeedge.tech', '', null]) assert.equal(portalOfHost(other, SITES), null, String(other));
+  assert.equal(portalOfHost('codeedge.tech', { ...SITES, trainer: null }), null); // partly configured: single-site behaviour
+  const local = { student: 'http://lvh.me:3000', trainer: 'http://trainer.lvh.me:3000', admin: 'http://admin.lvh.me:3000' };
+  assert.equal(portalOfHost('trainer.lvh.me:3000', local), 'trainer');
+  assert.equal(portalOfHost('trainer.lvh.me', local), null); // the port is part of the site
+});
+test('links stay paths on the right site and become absolute URLs from another role site', () => {
+  assert.equal(portalHref('trainer', '/trainer/dashboard', 'https://trainer.codeedge.tech', SITES), '/trainer/dashboard');
+  assert.equal(portalHref('trainer', '/trainer/dashboard', 'https://codeedge.tech', SITES), 'https://trainer.codeedge.tech/trainer/dashboard');
+  assert.equal(homeHref('SUPER_ADMIN', 'https://codeedge.tech', SITES), 'https://admin.codeedge.tech/admin/dashboard');
+  assert.equal(homeHref('STUDENT', 'https://admin.codeedge.tech', SITES), 'https://codeedge.tech/student/dashboard');
+  assert.equal(homeHref('STUDENT', 'https://codeedge.tech', SITES), '/student/dashboard');
+  // Role sites off: always a path, as before.
+  assert.equal(homeHref('TRAINER', 'https://algora-one-wine.vercel.app', {}), '/trainer/dashboard');
 });

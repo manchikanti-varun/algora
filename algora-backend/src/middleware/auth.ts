@@ -26,9 +26,11 @@ export const requireAuth: RequestHandler = async (req, _res, next) => {
 export const requireRole = (...roles: Role[]): RequestHandler => (req, _res, next) =>
   roles.includes(req.user!.role as Role) ? next() : next(forbidden());
 
-/** Credential bootstrap accepts only JSON from the configured browser origin. */
+/** One of the frontend's own sites (FRONTEND_URL and FRONTEND_EXTRA_URLS). */
+export const allowedOrigin = (origin: string | undefined) => !!origin && env.FRONTEND_ORIGINS.includes(origin);
+/** Credential bootstrap accepts only JSON from the configured browser origins. */
 export const credentialOriginProtection: RequestHandler = (req, _res, next) => {
-  if (req.headers.origin !== env.FRONTEND_ORIGIN) return next(new AppError(403, 'BAD_ORIGIN', 'Origin not allowed'));
+  if (!allowedOrigin(req.headers.origin)) return next(new AppError(403, 'BAD_ORIGIN', 'Origin not allowed'));
   if (!req.is('application/json')) return next(new AppError(415, 'UNSUPPORTED_MEDIA_TYPE', 'Expected application/json'));
   next();
 };
@@ -37,7 +39,7 @@ export const credentialOriginProtection: RequestHandler = (req, _res, next) => {
 export const csrfProtection: RequestHandler = (req, _res, next) => {
   if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return next();
   const origin = req.headers.origin;
-  if (origin && origin !== env.FRONTEND_ORIGIN) return next(new AppError(403, 'BAD_ORIGIN', 'Origin not allowed'));
+  if (origin && !allowedOrigin(origin)) return next(new AppError(403, 'BAD_ORIGIN', 'Origin not allowed'));
   const token = req.cookies?.[SESSION_COOKIE] as string | undefined;
   if (token) {
     const sent = req.header('x-csrf-token');

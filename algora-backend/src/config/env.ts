@@ -18,6 +18,12 @@ const schema = z.object({
   SESSION_SECRET_PREVIOUS: z.string().min(32).optional().or(z.literal('').transform(() => undefined)),
   LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error']).default('info'),
   FRONTEND_URL: z.string().url(),
+  /**
+   * Optional further sites of the same frontend, comma separated (role sites: trainer.codeedge.tech, admin.codeedge.tech).
+   * Each one is accepted exactly like FRONTEND_URL by CORS and the origin and CSRF checks.
+   */
+  FRONTEND_EXTRA_URLS: z.string().trim().optional().transform((v) => (v ? v.split(',').map((x) => x.trim()).filter(Boolean) : []))
+    .pipe(z.array(z.string().url())),
   TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(5).default(1),
   LOAD_TEST_EXTERNAL_API_URL: z.string().trim().url().optional().or(z.literal('').transform(() => undefined)),
 });
@@ -91,6 +97,7 @@ const parsed = schema
     const prod = v.NODE_ENV === 'production';
     if (prod) {
       if (!v.FRONTEND_URL.startsWith('https://')) ctx.addIssue({ code: 'custom', path: ['FRONTEND_URL'], message: 'must be an https:// URL in production' });
+      if (v.FRONTEND_EXTRA_URLS.some((u) => !u.startsWith('https://'))) ctx.addIssue({ code: 'custom', path: ['FRONTEND_EXTRA_URLS'], message: 'every URL must be https:// in production' });
       if (/^(.)\1+$/.test(v.SESSION_SECRET) || /change|secret|example|password/i.test(v.SESSION_SECRET)) ctx.addIssue({ code: 'custom', path: ['SESSION_SECRET'], message: 'looks like a placeholder; generate one with: openssl rand -base64 48' });
       if (/localhost|127\.0\.0\.1/.test(v.MONGODB_URI) && process.env.ALLOW_LOCAL_MONGODB !== 'true') ctx.addIssue({ code: 'custom', path: ['MONGODB_URI'], message: 'points at localhost in production' });
       if (v.SESSION_SECRET_PREVIOUS && v.SESSION_SECRET_PREVIOUS === v.SESSION_SECRET) ctx.addIssue({ code: 'custom', path: ['SESSION_SECRET_PREVIOUS'], message: 'must differ from SESSION_SECRET' });
@@ -135,6 +142,8 @@ export const env = {
   ...parsed.data,
   ...leetcode,
   FRONTEND_ORIGIN: new URL(parsed.data.FRONTEND_URL).origin,
+  /** Every site of the frontend that may call the API with credentials: FRONTEND_URL first, then FRONTEND_EXTRA_URLS. */
+  FRONTEND_ORIGINS: [...new Set([parsed.data.FRONTEND_URL, ...parsed.data.FRONTEND_EXTRA_URLS].map((u) => new URL(u).origin))],
   isProd: parsed.data.NODE_ENV === 'production',
   LEETCODE_ACCESS_BASIS: (leetcode.LEETCODE_ACCESS_BASIS ?? 'NONE') as AccessBasis,
 };

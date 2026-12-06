@@ -9,7 +9,8 @@ import { usePathname, useRouter } from 'next/navigation';
 import { Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
 import { errorMessage } from '@/lib/api';
 import { useAuth, type Role, type SessionUser } from '@/lib/auth';
-import { loginHref, homeOf, portalOf, type Portal, type StaffArea } from '@/lib/nav';
+import { loginHref, portalOf, type Portal, type StaffArea } from '@/lib/nav';
+import { homeOfHere } from '@/lib/go';
 import { ButtonLink, cx, EmptyState, Menu, PageSkeleton, useToast, type MenuItem, LinkIcon } from './ui';
 import { themeMenuItems, useTheme } from './ThemePicker';
 import { BrandLogo, BrandMark } from './BrandMark';
@@ -49,7 +50,7 @@ export function WrongPortal({ role }: { role: Role }) {
       <div className="max-w-md text-center">
         <h1 className="text-xl font-semibold text-fg">This page is not available for your account</h1>
         <p className="mt-2 text-sm text-fg-muted">You are signed in for {area}. This page belongs to a different area.</p>
-        <div className="mt-5"><ButtonLink href={homeOf(role)}>Go to my {role === 'STUDENT' ? 'dashboard' : 'overview'}</ButtonLink></div>
+        <div className="mt-5"><ButtonLink href={homeOfHere(role)}>Go to my {role === 'STUDENT' ? 'dashboard' : 'overview'}</ButtonLink></div>
       </div>
     </main>
   );

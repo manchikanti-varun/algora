@@ -11,7 +11,7 @@ import { requestLogger } from './lib/logger';
 
 /** Set by server.ts once start-up work has completed. */
 export const readiness = { startupDone: process.env.NODE_ENV === 'test' };
-import { credentialOriginProtection, csrfProtection } from './middleware/auth';
+import { allowedOrigin, credentialOriginProtection, csrfProtection } from './middleware/auth';
 import { authRouter } from './modules/auth/auth.routes';
 import { batchesRouter } from './modules/batches/batches.routes';
 import { chaptersRouter, coursesRouter, problemsRouter } from './modules/courses/courses.routes';
@@ -36,8 +36,9 @@ export function createApp() {
   app.set('trust proxy', env.TRUST_PROXY_HOPS);
   app.disable('x-powered-by');
   app.use(helmet());
-  // Only the configured frontend origin gets CORS headers; anything else gets none.
-  app.use(cors({ origin: (origin, cb) => cb(null, origin === env.FRONTEND_ORIGIN), credentials: true, maxAge: 600 }));
+  // Only the frontend's own sites get CORS headers; anything else gets none. The browser may read Retry-After (rate limits) and
+  // Content-Disposition (download file names) when it calls the API site directly.
+  app.use(cors({ origin: (origin, cb) => cb(null, allowedOrigin(origin)), credentials: true, maxAge: 600, exposedHeaders: ['Retry-After', 'Content-Disposition'] }));
   app.use(express.json({ limit: '1mb' }));
   app.use(cookieParser());
 
