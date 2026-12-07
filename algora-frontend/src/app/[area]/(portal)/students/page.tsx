@@ -2,7 +2,7 @@
 import Link from 'next/link';
 import { SlidersHorizontal } from 'lucide-react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { Badge, Button, Card, Combobox, DataTable, EmptyState, ErrorState, FilterChips, InlineSelect, PageHeader, Pagination, Popover, SearchInput, StatusBadge, TableSkeleton, timeAgo, LinkPending } from '@/components/ui';
+import { Badge, Button, Card, Combobox, DataTable, DownloadButton, EmptyState, ErrorState, FilterChips, InlineSelect, PageHeader, Pagination, Popover, SearchInput, StatusBadge, TableSkeleton, timeAgo, LinkPending } from '@/components/ui';
 import { useDebouncedUrlText } from '@/components/manage/Filters';
 import type { Paged } from '@/components/manage/types';
 import { useApi } from '@/hooks/useApi';
@@ -38,6 +38,8 @@ export default function Page() {
   const page = Math.max(1, Number(f.page) || 1);
   const list = useApi<Paged<Row>>(`/students${qs({ q: f.q, batchId: f.batchId, collegeId: f.collegeId, issue: f.issue, page })}`, { keep: true });
   const filtered = !!(f.q || f.batchId || f.collegeId || f.issue);
+  // Super Admin only: every student matching the current search and filters (all pages), as an Excel file.
+  const exportPath = `/students/export${qs({ q: f.q, batchId: f.batchId, collegeId: f.collegeId, issue: f.issue })}`;
   const clear = () => set({ q: '', batchId: '', collegeId: '', issue: '', page: '' });
   const chips: { key: string; label: string; onRemove: () => void }[] = [];
   if (f.collegeId) chips.push({ key: 'college', label: `College: ${names[f.collegeId] ?? 'Selected college'}`, onRemove: () => set({ collegeId: '', page: '' }) });
@@ -50,6 +52,7 @@ export default function Page() {
       <Popover label="More filters" align="start" button={<><SlidersHorizontal size={15} aria-hidden />More filters{f.collegeId && <span className="rounded-full bg-accent-soft px-1.5 text-xs text-accent-fg">1</span>}</>}>
         <Combobox label="College" labelHidden={false} value={f.collegeId} onChange={(collegeId, o) => { if (o) setNames((n) => ({ ...n, [o.value]: o.label })); set({ collegeId, page: '' }); }} load={loadColleges} emptyLabel="All colleges" />
       </Popover>
+      {isAdmin(user) && <DownloadButton path={exportPath} loadingText="Downloading…" disabled={!list.data || list.data.total === 0}>Download students</DownloadButton>}
     </>
   );
 

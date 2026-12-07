@@ -10,6 +10,7 @@ import { requireAuth, requireRole } from '../../middleware/auth';
 import { AuditLog, Batch, College, Enrollment, LeetcodeLink, LeetcodeSyncLog, PendingEnrollment, User } from '../../models';
 import { audit } from '../audit/audit';
 import { loadBatchFor, trainerBatchIds } from '../access';
+import { toXlsx } from '../analytics/analytics.routes';
 
 export const collegesRouter = Router();
 export const studentsRouter = Router();
@@ -66,13 +67,17 @@ collegesRouter.post('/:id/reconcile', superOnly, async (req, res) => {
 });
 
 // ---------- Students (management) ----------
-/** Trainers see students enrolled in their batches only. Contact details are not included in lists. */
-studentsRouter.get('/', async (req, res) => {
-  const q = parse(pagination.extend({
-    q: z.string().trim().max(60).optional(), collegeId: objectId.optional(), batchId: objectId.optional(), status: z.enum(['ACTIVE', 'SUSPENDED']).optional(),
-    /** Account-linking and synchronization issues a trainer needs to act on. */
-    issue: z.enum(['MISSING_USERNAME', 'SYNC_FAILURE', 'POSSIBLE_GAP', 'NO_SUBMISSIONS', 'SUBMISSIONS_UNAVAILABLE', 'ACCOUNT_NOT_FOUND']).optional(),
-  }), req.query);
+const studentFilters = z.object({
+  q: z.string().trim().max(60).optional(), collegeId: objectId.optional(), batchId: objectId.optional(), status: z.enum(['ACTIVE', 'SUSPENDED']).optional(),
+  /** Account-linking and synchronization issues a trainer needs to act on. */
+  issue: z.enum(['MISSING_USERNAME', 'SYNC_FAILURE', 'POSSIBLE_GAP', 'NO_SUBMISSIONS', 'SUBMISSIONS_UNAVAILABLE', 'ACCOUNT_NOT_FOUND']).optional(),
+});
+/**
+ * The student query for the Students page: search, filters and the caller's scope (a trainer sees students in their own batches
+ * only). The on-screen list and the Excel export both use it, so the export contains exactly the students the list shows,
+ * across every page. `batchIds` is the batch scope, used to count each student's batches the same way.
+ */
+async function studentQuery(user: Parameters<typeof trainerBatchIds>[0], q: z.infer<typeof studentFilters>) {
   const filter: Record<string, unknown> = { role: 'STUDENT' };
   if (q.issue === 'SYNC_FAILURE') filter['sync.status'] = { $in: ['SYNC_FAILED', 'PROVIDER_UNAVAILABLE', 'RATE_LIMITED', 'VERIFICATION_UNAVAILABLE'] };
   if (q.issue === 'POSSIBLE_GAP') filter['sync.possibleGap'] = true;
@@ -80,7 +85,7 @@ studentsRouter.get('/', async (req, res) => {
   if (q.issue === 'SUBMISSIONS_UNAVAILABLE') filter['sync.status'] = 'SUBMISSIONS_UNAVAILABLE';
   if (q.issue === 'ACCOUNT_NOT_FOUND') filter['sync.status'] = 'ACCOUNT_NOT_FOUND';
   let batchIds: Types.ObjectId[] | null = null;
-  if (req.user!.role === 'TRAINER') batchIds = await trainerBatchIds(req.user!);
+  if (user.role === 'TRAINER') batchIds = await trainerBatchIds(user);
   if (q.batchId) batchIds = (batchIds ?? [new Types.ObjectId(q.batchId)]).filter((b) => String(b) === q.batchId);
   if (batchIds) filter._id = { $in: await Enrollment.distinct('studentId', { batchId: { $in: batchIds }, status: 'ACTIVE' }) };
   if (q.issue === 'MISSING_USERNAME') {
@@ -90,20 +95,56 @@ studentsRouter.get('/', async (req, res) => {
   if (q.collegeId) filter.collegeId = q.collegeId;
   if (q.status) filter.status = q.status;
   if (q.q) filter.$or = [{ fullName: { $regex: escape(q.q), $options: 'i' } }, { rollNumber: { $regex: escape(q.q.toUpperCase()) } }];
-  const [items, total] = await Promise.all([
-    User.find(filter, 'fullName rollNumber collegeId status sync.status sync.lastSuccessAt sync.possibleGap sync.lastError sync.statusDetail createdAt').populate('collegeId', 'name code').sort({ rollNumber: 1 }).skip((q.page - 1) * q.pageSize).limit(q.pageSize).lean(),
-    User.countDocuments(filter),
+  return { filter, batchIds };
+}
+const STUDENT_FIELDS = 'fullName rollNumber collegeId status sync.status sync.lastSuccessAt sync.possibleGap sync.lastError sync.statusDetail createdAt';
+/** Rows for the given students: college, current LeetCode link and number of batches (within the caller's scope). */
+async function studentRows(items: any[], batchIds: Types.ObjectId[] | null) {
+  const ids = items.map((i) => i._id);
+  const [links, enr] = await Promise.all([
+    LeetcodeLink.find({ studentId: { $in: ids }, isCurrent: true }, 'studentId status username linkedAt').lean(),
+    Enrollment.aggregate([{ $match: { studentId: { $in: ids }, status: 'ACTIVE', ...(batchIds ? { batchId: { $in: batchIds } } : {}) } }, { $group: { _id: '$studentId', n: { $sum: 1 } } }]),
   ]);
-  const links = await LeetcodeLink.find({ studentId: { $in: items.map((i) => i._id) }, isCurrent: true }, 'studentId status username linkedAt').lean();
-  const enr = await Enrollment.aggregate([{ $match: { studentId: { $in: items.map((i) => i._id) }, status: 'ACTIVE', ...(batchIds ? { batchId: { $in: batchIds } } : {}) } }, { $group: { _id: '$studentId', n: { $sum: 1 } } }]);
-  res.json({ total, page: q.page, pageSize: q.pageSize, items: items.map((i) => {
-    const cur = links.find((x) => String(x.studentId) === String(i._id));
+  const linkOf = new Map(links.map((l) => [String(l.studentId), l]));
+  const batchesOf = new Map(enr.map((e) => [String(e._id), e.n as number]));
+  return items.map((i) => {
+    const cur = linkOf.get(String(i._id));
     return { _id: i._id, fullName: i.fullName, rollNumber: i.rollNumber, college: collegeLabel(i.collegeId as any), status: i.status,
       syncStatus: i.sync?.status ?? 'IDLE', lastSyncAt: i.sync?.lastSuccessAt ?? null, possibleGap: !!i.sync?.possibleGap, syncError: i.sync?.lastError ?? null, syncDetail: i.sync?.statusDetail ?? null,
-      link: cur ? { status: cur.status, username: cur.username, linkedAt: cur.linkedAt ?? null } : null, batches: enr.find((e) => String(e._id) === String(i._id))?.n ?? 0 };
-  }) });
+      link: cur ? { status: cur.status, username: cur.username, linkedAt: cur.linkedAt ?? null } : null, batches: batchesOf.get(String(i._id)) ?? 0,
+      registeredAt: i.createdAt ?? null };
+  });
+}
+/** Trainers see students enrolled in their batches only. Contact details are not included in lists. */
+studentsRouter.get('/', async (req, res) => {
+  const q = parse(pagination.merge(studentFilters), req.query);
+  const { filter, batchIds } = await studentQuery(req.user!, q);
+  const [items, total] = await Promise.all([
+    User.find(filter, STUDENT_FIELDS).populate('collegeId', 'name code').sort({ rollNumber: 1 }).skip((q.page - 1) * q.pageSize).limit(q.pageSize).lean(),
+    User.countDocuments(filter),
+  ]);
+  res.json({ total, page: q.page, pageSize: q.pageSize, items: (await studentRows(items, batchIds)).map(({ registeredAt: _r, ...row }) => row) });
 });
-
+/**
+ * Excel export of every student matching the Students page's current search and filters (all pages, same order). Super Admin
+ * only. Admin reporting columns only: no email, mobile, Google identity or internal ids.
+ */
+studentsRouter.get('/export', requireRole('SUPER_ADMIN'), async (req, res) => {
+  const q = parse(studentFilters, req.query);
+  const { filter, batchIds } = await studentQuery(req.user!, q);
+  const items = await User.find(filter, STUDENT_FIELDS).populate('collegeId', 'name code').sort({ rollNumber: 1 }).lean();
+  const rows = await studentRows(items, batchIds);
+  const date = (d: Date | string | null | undefined) => (d ? new Date(d).toISOString() : '');
+  const header = ['Roll number', 'Name', 'College', 'Batches', 'LeetCode username', 'LeetCode link', 'Last update status', 'Last updated', 'Incomplete history', 'Account status', 'Registered on'];
+  const data = rows.map((r) => [r.rollNumber ?? '', r.fullName, r.college ?? '', r.batches, r.link?.username ?? '', r.link?.status ?? 'UNLINKED',
+    r.syncStatus, date(r.lastSyncAt), r.possibleGap ? 'Yes' : 'No', r.status, date(r.registeredAt)]);
+  await audit(req, 'students.export', { type: 'Report', id: 'students' }, { filters: q, rows: data.length });
+  const day = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+  res.setHeader('cache-control', 'no-store');
+  res.setHeader('content-type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  res.setHeader('content-disposition', `attachment; filename="students-${day}.xlsx"`);
+  res.send(await toXlsx(header, data, 'Students'));
+});
 async function assertCanManageStudent(u: any, studentId: string) {
   if (u.role === 'SUPER_ADMIN') return;
   const ok = await Enrollment.exists({ studentId, batchId: { $in: await trainerBatchIds(u) }, status: 'ACTIVE' });

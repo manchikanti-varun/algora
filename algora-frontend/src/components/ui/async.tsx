@@ -75,14 +75,14 @@ export function ActionError({ state, retryLabel = 'Try again', retryable = true,
  * Downloads through the authenticated proxy. The button says "Preparing download…" until the file is ready, and a failure is
  * reported right next to it with the button itself as the retry.
  */
-export function DownloadButton({ path, children, variant = 'secondary', size = 'sm', icon, className, disabled }: {
-  path: string; children: ReactNode; variant?: Variant; size?: Size; icon?: ReactNode; className?: string; disabled?: boolean;
+export function DownloadButton({ path, children, variant = 'secondary', size = 'sm', icon, className, disabled, loadingText = 'Preparing download…' }: {
+  path: string; children: ReactNode; variant?: Variant; size?: Size; icon?: ReactNode; className?: string; disabled?: boolean; loadingText?: string;
 }) {
   const a = useAction();
   return (
     <span className="inline-flex flex-wrap items-center gap-2">
       <Button variant={variant} size={size} className={className} disabled={disabled} icon={icon ?? <Download size={15} aria-hidden />}
-        loading={a.isPending('download')} loadingText="Preparing download…" onClick={() => void a.run('download', () => download(path))}>{children}</Button>
+        loading={a.isPending('download')} loadingText={loadingText} onClick={() => void a.run('download', () => download(path))}>{children}</Button>
       {a.error && <span role="alert" className="text-[13px] text-danger-fg">Download failed: {a.error}</span>}
     </span>
   );

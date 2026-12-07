@@ -1,16 +1,19 @@
 'use client';
 import Link from 'next/link';
 import { ArrowRight, BookOpen, CircleCheck, ExternalLink, GraduationCap, Target, Trophy, Zap } from 'lucide-react';
-import { Badge, ButtonLink, Card, Popover, DifficultyBadge, EmptyState, ErrorState, Grid, PageHeader, PageSkeleton, ProgressBar, StatCard, LinkIcon } from '@/components/ui';
+import { Badge, ButtonLink, Card, Popover, DifficultyBadge, EmptyState, ErrorState, Grid, PageHeader, PageSkeleton, ProgressBar, StatCard, LinkIcon, Notice } from '@/components/ui';
 import { ContextPicker } from '@/components/student/ContextPicker';
 import { ProgressNotices, ProgressStatusLine } from '@/components/student/SyncProvider';
 import { SolveBadge, solvedCount } from '@/components/student/SolveStatus';
 import { useDashboardExtras, useStudentDashboard } from '@/components/student/useContextChoice';
 import { useAuth } from '@/lib/auth';
+import { useApi } from '@/hooks/useApi';
 export default function Page() {
   const { user } = useAuth();
   const { data, error, reload, selectedId, choose } = useStudentDashboard();
   const { batchRank, previousPractice } = useDashboardExtras(data);
+  // Batches the student has asked to join and that are still waiting for approval.
+  const requests = useApi<{ items: { batchName: string; requestedAt: string }[] }>('/student/access-requests');
   const first = user?.fullName.split(' ')[0];
   const title = first ? `Welcome back, ${first}` : 'Welcome back';
   if (error) return <ErrorState message={error} retry={reload} />;
@@ -24,6 +27,7 @@ export default function Page() {
       <PageHeader title={title} docTitle="Home" subtitle={data.selected ? `${data.selected.courseTitle} · ${data.selected.batchName}` : undefined}
         actions={<ContextPicker contexts={data.contexts} value={selectedId} onChange={choose} />} />
       <ProgressNotices />
+      {requests.data?.items.map((r) => <Notice key={r.batchName} tone="info" title={`${r.batchName} · Pending Approval`}>Your access request is awaiting approval.</Notice>)}
       {previousPractice && <Card title="Continue practice" description={`${previousPractice.course} · ${previousPractice.chapter}`}>
         <p className="mb-3 font-medium">{previousPractice.title} <DifficultyBadge d={previousPractice.difficulty} /></p>
         <div className="flex flex-wrap gap-2">

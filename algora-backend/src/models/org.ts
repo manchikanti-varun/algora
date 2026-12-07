@@ -49,6 +49,8 @@ const batchSchema = new Schema(
     startDate: Date,
     endDate: Date,
     status: { type: String, enum: ['DRAFT', 'ACTIVE', 'COMPLETED', 'ARCHIVED'], default: 'DRAFT' },
+    /** Code in the batch's shareable registration link (/student/join/<code>). Created the first time a Super Admin asks for it. */
+    joinCode: { type: String },
     /**
      * Optional per-batch synchronization calendar. Unset fields fall back to the server defaults, so new bootcamps and
      * batches with different hours, days, timezone or dates need no code change.
@@ -66,6 +68,7 @@ const batchSchema = new Schema(
 );
 batchSchema.index({ status: 1, createdAt: -1 });
 batchSchema.index({ collegeId: 1 });
+batchSchema.index({ joinCode: 1 }, { unique: true, partialFilterExpression: { joinCode: { $type: 'string' } } });
 export const Batch = model('Batch', batchSchema, 'batches');
 
 const tbaSchema = new Schema(
@@ -115,5 +118,24 @@ pendingSchema.index(
 pendingSchema.index({ rollNumber: 1, status: 1 });
 export const PendingEnrollment = model('PendingEnrollment', pendingSchema, 'pending_enrollments');
 
+/**
+ * A student's request to join a batch through its registration link. One per student per batch. A Super Admin approval creates
+ * (or reactivates) the student's Enrollment in that batch; only the Enrollment grants access to course content.
+ */
+const accessRequestSchema = new Schema(
+  {
+    batchId: oid('Batch'),
+    studentId: oid('User'),
+    status: { type: String, enum: ['PENDING', 'APPROVED'], default: 'PENDING' },
+    requestedAt: { type: Date, default: Date.now },
+    reviewedBy: oid('User', false),
+    reviewedAt: Date,
+  },
+  { timestamps: true },
+);
+accessRequestSchema.index({ batchId: 1, studentId: 1 }, { unique: true });
+accessRequestSchema.index({ batchId: 1, status: 1 });
+accessRequestSchema.index({ studentId: 1, status: 1 });
+export const BatchAccessRequest = model('BatchAccessRequest', accessRequestSchema, 'batch_access_requests');
 /** Serialize changes that claim or reserve a roll number across backend instances. */
 export const RollLock = model('RollLock', new Schema({ _id: String, revision: Number }), 'roll_locks');

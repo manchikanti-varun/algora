@@ -5,6 +5,7 @@ import { BatchCtx } from '@/components/manage/BatchContext';
 import { useApi } from '@/hooks/useApi';
 import { useTrackRecent } from '@/hooks/useRecent';
 import { loadBatches } from '@/lib/options';
+import { isAdmin, useAuth } from '@/lib/auth';
 import type { Batch } from '@/components/manage/types';
 import { useStaffBase } from '@/hooks/useStaffBase';
 
@@ -14,6 +15,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
   const path = usePathname();
   const router = useRouter();
   const b = useApi<Batch>(`/batches/${batchId}`);
+  const { user } = useAuth();
   const base = `${staffBase}/batches/${batchId}`;
   useTrackRecent(b.data ? { href: base, label: b.data.name, kind: 'Batch' } : null);
   if (b.error) return <ErrorState message={b.error} retry={b.reload} />;
@@ -22,7 +24,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
   const sub = path.startsWith(base) ? path.slice(base.length) : '';
   // Everything that belongs to this batch, in the order a manager works: people, content, access, feedback, attendance, results.
   const tabs = [
-    { href: base, label: 'Overview', exact: true }, { href: `${base}/students`, label: 'Students' }, { href: `${base}/courses`, label: 'Courses' },
+    { href: base, label: 'Overview', exact: true }, { href: `${base}/students`, label: 'Students' }, ...(isAdmin(user) ? [{ href: `${base}/access-requests`, label: 'Access Requests' }] : []), { href: `${base}/courses`, label: 'Courses' },
     { href: `${base}/visibility`, label: 'Chapter Access' }, { href: `${base}/ask-ai`, label: 'Ask AI' }, { href: `${base}/feedback`, label: 'Feedback' }, { href: `${base}/attendance`, label: 'Attendance' },
     { href: `${base}/analytics`, label: 'Analytics' }, { href: `${base}/settings`, label: 'Settings' },
   ];

@@ -24,6 +24,7 @@ import { configuredProvider, settings } from '../ai/runtime';
 import { AiBatch, AiConversation } from '../../models/ai';
 import { studentAttendanceData } from '../attendance/attendance.service';
 import { studentFeedbackRouter } from '../feedback/student-feedback.routes';
+import { pendingRequestsOf, studentJoinRouter } from '../batches/access-requests';
 
 
 export const studentRouter = Router();
@@ -31,6 +32,8 @@ studentRouter.use(requireAuth, requireRole('STUDENT'));
 studentRouter.use('/requests', ownRequestsRouter);
 studentRouter.use('/ai', studentAi);
 studentRouter.use('/chapters/:chapterId/feedback', studentFeedbackRouter);
+studentRouter.use('/join', studentJoinRouter);
+studentRouter.get('/access-requests', async (req, res) => { res.set('Cache-Control', 'no-store'); res.json({ items: await pendingRequestsOf(req.user!._id) }); });
 
 /** Visible chapter metadata only; problems are returned from the chapter endpoint and only when visible. */
 const feedbackOpenIds = (ctx: { visible?: { chapterId: unknown; feedbackOpen?: boolean }[] }) => new Set((ctx.visible ?? []).filter((v) => v.feedbackOpen === true).map((v) => String(v.chapterId)));

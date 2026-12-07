@@ -1,3 +1,4 @@
+import { accessRequestsRouter } from './access-requests';
 import { Router, type Request } from 'express';
 import { Types } from 'mongoose';
 import { z } from 'zod';
@@ -21,6 +22,7 @@ import { manageFeedbackRouter } from '../feedback/feedback.routes';
 export const batchesRouter = Router();
 batchesRouter.use(requireAuth, requireRole('SUPER_ADMIN', 'TRAINER'));
 batchesRouter.use('/:id/courses/:courseId/chapters/:chapterId/feedback', manageFeedbackRouter);
+batchesRouter.use('/:id/access-requests', accessRequestsRouter);
 
 const rollSchema = z.string().trim().regex(/^[A-Za-z0-9]{10}$/, 'Roll number must be exactly 10 letters/digits').transform(normalizeRoll);
 const batchFields = {
